@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { formatEdited } from '@shared/date'
 import type { Note } from '@shared/types'
 import { EmptyState } from '../components/Controls'
 import { PlusIcon, TrashIcon } from '../components/Icons'
 import { useNow } from '../hooks/useNow'
+import { useI18n } from '../i18n'
 import { notes as actions, useData } from '../store/data'
 import { beginSave, endSave } from '../store/ui'
 
@@ -66,14 +66,15 @@ function NoteEditor({ note, onDeleted, focusTitle }: EditorProps): React.JSX.Ele
   useEffect(() => flush, [flush])
 
   const words = useMemo(() => countWords(`${title} ${body}`), [title, body])
+  const { t, tn, fmt } = useI18n()
 
   return (
-    <section className="flex min-h-0 flex-1 flex-col" aria-label="Note editor">
+    <section className="flex min-h-0 flex-1 flex-col" aria-label={t('notes.editorLabel')}>
       <input
         ref={titleRef}
         className="w-full border-b-2 border-ink bg-transparent pb-3 text-3xl font-semibold placeholder:text-gray-2"
-        placeholder="Untitled"
-        aria-label="Note title"
+        placeholder={t('common.untitled')}
+        aria-label={t('notes.titleLabel')}
         maxLength={500}
         value={title}
         onChange={(e) => {
@@ -90,8 +91,8 @@ function NoteEditor({ note, onDeleted, focusTitle }: EditorProps): React.JSX.Ele
       <textarea
         id="note-body"
         className="ruled mt-4 min-h-0 w-full flex-1 resize-none bg-transparent text-[1.0625rem] select-text"
-        placeholder="Start writing…"
-        aria-label="Note body"
+        placeholder={t('notes.bodyPlaceholder')}
+        aria-label={t('notes.bodyLabel')}
         spellCheck
         value={body}
         onChange={(e) => {
@@ -101,7 +102,7 @@ function NoteEditor({ note, onDeleted, focusTitle }: EditorProps): React.JSX.Ele
       />
       <footer className="mt-3 flex min-h-11 items-center justify-between border-t-2 border-ink pt-3 font-sans text-sm text-gray-3">
         <span className="tnum">
-          {words} {words === 1 ? 'word' : 'words'} · Edited {formatEdited(note.updated_at, now)}
+          {tn('notes.words', words)} · {t('notes.edited', { when: fmt.edited(note.updated_at, now) })}
         </span>
         <button
           type="button"
@@ -112,7 +113,7 @@ function NoteEditor({ note, onDeleted, focusTitle }: EditorProps): React.JSX.Ele
             if (ok) onDeleted()
           }}
         >
-          <TrashIcon size={16} /> Delete
+          <TrashIcon size={16} /> {t('common.delete')}
         </button>
       </footer>
     </section>
@@ -124,6 +125,7 @@ export function NotesPage(): React.JSX.Element {
   const [selectedId, setSelectedId] = useState<number | null>(() => notes[0]?.id ?? null)
   const [justCreated, setJustCreated] = useState<number | null>(null)
   const selected = notes.find((n) => n.id === selectedId) ?? null
+  const { t } = useI18n()
 
   // If the selected note disappears (deleted), fall back to the most recent one.
   useEffect(() => {
@@ -141,12 +143,12 @@ export function NotesPage(): React.JSX.Element {
 
   return (
     <div className="mx-auto flex h-full max-w-6xl gap-8 px-10 py-8">
-      <aside className="flex w-72 shrink-0 flex-col" aria-label="Notes list">
+      <aside className="flex w-72 shrink-0 flex-col" aria-label={t('notes.listLabel')}>
         <button type="button" className="btn btn-primary mb-4 w-full" onClick={() => void create()}>
-          <PlusIcon size={18} /> New note
+          <PlusIcon size={18} /> {t('notes.new')}
         </button>
         {notes.length === 0 ? (
-          <p className="text-sm text-gray-3">No notes yet.</p>
+          <p className="text-sm text-gray-3">{t('notes.none')}</p>
         ) : (
           <ul className="min-h-0 flex-1 overflow-y-auto border-t-2 border-ink">
             {notes.map((n) => {
@@ -161,9 +163,9 @@ export function NotesPage(): React.JSX.Element {
                       active ? 'bg-ink text-paper' : 'hover:bg-gray-1'
                     }`}
                   >
-                    <span className="block truncate font-semibold">{n.title || 'Untitled'}</span>
+                    <span className="block truncate font-semibold">{n.title || t('common.untitled')}</span>
                     <span className={`block truncate text-sm ${active ? 'text-gray-1' : 'text-gray-3'}`}>
-                      {firstLine(n.body) || 'No text'}
+                      {firstLine(n.body) || t('notes.noText')}
                     </span>
                   </button>
                 </li>
@@ -183,9 +185,7 @@ export function NotesPage(): React.JSX.Element {
       ) : (
         <div className="flex flex-1 items-start">
           <div className="w-full">
-            <EmptyState title="No note selected">
-              Create a note with the New note button. Notes save themselves as you type.
-            </EmptyState>
+            <EmptyState title={t('notes.emptyTitle')}>{t('notes.emptyHint')}</EmptyState>
           </div>
         </div>
       )}

@@ -1,126 +1,166 @@
 import { useMemo, useState } from 'react'
-import {
-  formatLongDate,
-  formatTime,
-  monthGrid,
-  MONTHS,
-  parseISODate,
-  relativeDistance,
-  weekdayHeaders
-} from '@shared/date'
+import { monthGrid, parseISODate } from '@shared/date'
+import { expandEvents } from '@shared/recurrence'
 import { sortTasks } from '@shared/tasks'
+import type { Occurrence } from '@shared/types'
 import { Checkbox, EmptyState, PriorityBars, SectionTitle } from '../components/Controls'
-import { ChevronLeft, ChevronRight, TrashIcon } from '../components/Icons'
+import { EventDialog, ScopeDialog, type EventDialogTarget } from '../components/EventDialog'
+import { ChevronLeft, ChevronRight, PinIcon, RepeatIcon, TrashIcon, UploadIcon } from '../components/Icons'
 import { useToday } from '../hooks/useNow'
+import { useI18n } from '../i18n'
 import { events as eventActions, tasks as taskActions, useData } from '../store/data'
 import { refresh } from '../store/ui'
 
-function AddEventForm({ date }: { date: string }): React.JSX.Element {
+function AddEventForm({ date, onMore }: { date: string; onMore: () => void }): React.JSX.Element {
   const [time, setTime] = useState('')
   const [title, setTitle] = useState('')
+  const { t } = useI18n()
   const submit = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault()
-    const t = title.trim()
-    if (!t) return
-    const created = await eventActions.create({ date, time: time || null, title: t })
+    const text = title.trim()
+    if (!text) return
+    const created = await eventActions.create({ date, time: time || null, title: text })
     if (created) {
       setTitle('')
       setTime('')
     }
   }
   return (
-    <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-2" aria-label="Add an event">
+    <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-2" aria-label={t('calendar.newEvent')}>
       <div className="flex gap-2">
         <input
           type="time"
           className="field w-32 font-sans text-sm"
-          aria-label="Time (optional, empty means all day)"
+          aria-label={t('calendar.quickTime')}
           value={time}
           onChange={(e) => setTime(e.target.value)}
         />
         <input
           className="field min-w-0 flex-1"
-          placeholder="Event title"
-          aria-label="Event title"
+          placeholder={t('calendar.quickTitle')}
+          aria-label={t('calendar.quickTitle')}
           maxLength={500}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
         />
       </div>
-      <button type="submit" className="btn btn-primary" disabled={!title.trim()}>
-        Add event
-      </button>
-      <p className="font-sans text-xs text-gray-3">Leave the time empty for an all-day event.</p>
+      <div className="flex flex-wrap gap-2">
+        <button type="submit" className="btn btn-primary min-w-fit flex-1" disabled={!title.trim()}>
+          {t('calendar.addEvent')}
+        </button>
+        <button type="button" className="btn min-w-fit flex-1" onClick={onMore}>
+          {t('calendar.moreOptions')}
+        </button>
+      </div>
+      <p className="font-sans text-xs text-gray-3">{t('calendar.allDayHint')}</p>
     </form>
   )
 }
 
-function DayPanel({ date, today }: { date: string; today: string }): React.JSX.Element {
-  const allEvents = useData((s) => s.events)
+function DayPanel({
+  date,
+  today,
+  occurrences,
+  onOpen,
+  onNew
+}: {
+  date: string
+  today: string
+  occurrences: Occurrence[]
+  onOpen: (o: Occurrence) => void
+  onNew: () => void
+}): React.JSX.Element {
   const allTasks = useData((s) => s.tasks)
   const hour12 = useData((s) => s.settings.hour12)
-  const dayEvents = useMemo(
-    () =>
-      allEvents
-        .filter((e) => e.date === date)
-        .sort((a, b) => {
-          if (a.time === b.time) return a.id - b.id
-          if (a.time === null) return -1
-          if (b.time === null) return 1
-          return a.time < b.time ? -1 : 1
-        }),
-    [allEvents, date]
-  )
-  const dayTasks = useMemo(() => sortTasks(allTasks.filter((t) => t.due_date === date)), [allTasks, date])
+  const { t, fmt, describe } = useI18n()
+  const [deleting, setDeleting] = useState<Occurrence | null>(null)
+  const dayEvents = useMemo(() => occurrences.filter((o) => o.date === date), [occurrences, date])
+  const dayTasks = useMemo(() => sortTasks(allTasks.filter((x) => x.due_date === date)), [allTasks, date])
 
   return (
-    <aside className="flex flex-col gap-6 border-l-2 border-ink pl-8" aria-label="Selected day">
+    <aside className="flex flex-col gap-6 border-l-2 border-ink pl-8" aria-label={t('calendar.selectedDay')}>
       <div>
-        <p className="label-caps">{relativeDistance(date, today)}</p>
-        <h2 className="mt-1 text-2xl leading-tight font-semibold">{formatLongDate(date)}</h2>
+        <p className="label-caps">{fmt.relativeDistance(date, today)}</p>
+        <h2 className="mt-1 text-2xl leading-tight font-semibold">{fmt.longDate(date)}</h2>
       </div>
 
       <section>
-        <SectionTitle>Events</SectionTitle>
+        <SectionTitle>{t('calendar.events')}</SectionTitle>
         {dayEvents.length === 0 ? (
-          <p className="py-1 text-gray-3">No events.</p>
+          <p className="py-1 text-gray-3">{t('calendar.noEvents')}</p>
         ) : (
           <ul>
-            {dayEvents.map((e) => (
-              <li key={e.id} className="flex min-h-11 items-center gap-3 border-b border-gray-1">
-                <span className="tnum w-20 shrink-0 font-sans text-sm text-gray-3">
-                  {e.time ? formatTime(e.time, hour12) : 'All day'}
-                </span>
-                <span className="min-w-0 flex-1 truncate">{e.title}</span>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  aria-label={`Delete event “${e.title}”`}
-                  onClick={() => void eventActions.remove(e)}
-                >
-                  <TrashIcon size={18} />
-                </button>
-              </li>
-            ))}
+            {dayEvents.map((o) => {
+              const e = o.event
+              const time = e.time
+                ? `${fmt.time(e.time, hour12)}${e.end_time ? `–${fmt.time(e.end_time, hour12)}` : ''}`
+                : t('common.allDay')
+              return (
+                <li key={`${e.id}:${o.date}`} className="flex min-h-11 items-center gap-2 border-b border-gray-1">
+                  <button
+                    type="button"
+                    className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-3 py-1 text-left hover:bg-gray-1"
+                    aria-label={t('calendar.openEvent', { title: e.title })}
+                    onClick={() => onOpen(o)}
+                    data-testid="event-row"
+                  >
+                    <span className="tnum w-24 shrink-0 font-sans text-sm text-gray-3">{time}</span>
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="truncate">{e.title}</span>
+                      {(o.recurring || e.location) && (
+                        <span className="flex items-center gap-2 truncate font-sans text-xs text-gray-3">
+                          {o.recurring && (
+                            <span className="flex items-center gap-1 truncate">
+                              <RepeatIcon size={13} />
+                              {describe(e.rrule, e.date)}
+                            </span>
+                          )}
+                          {e.location && (
+                            <span className="flex items-center gap-1 truncate">
+                              <PinIcon size={13} />
+                              {e.location}
+                            </span>
+                          )}
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label={`${t('event.delete')}: ${e.title}`}
+                    title={t('event.delete')}
+                    onClick={() => {
+                      if (o.recurring) setDeleting(o)
+                      else void eventActions.removeOccurrence(e, o.date, 'all')
+                    }}
+                  >
+                    <TrashIcon size={18} />
+                  </button>
+                </li>
+              )
+            })}
           </ul>
         )}
       </section>
 
       <section>
-        <SectionTitle>Tasks due</SectionTitle>
+        <SectionTitle>{t('calendar.tasksDue')}</SectionTitle>
         {dayTasks.length === 0 ? (
-          <p className="py-1 text-gray-3">No tasks due.</p>
+          <p className="py-1 text-gray-3">{t('calendar.noTasks')}</p>
         ) : (
           <ul>
-            {dayTasks.map((t) => (
-              <li key={t.id} className="flex items-center gap-1 border-b border-gray-1">
+            {dayTasks.map((task) => (
+              <li key={task.id} className="flex items-center gap-1 border-b border-gray-1">
                 <Checkbox
-                  checked={t.done}
-                  onChange={() => void taskActions.toggle(t)}
-                  label={`Mark “${t.title}” ${t.done ? 'not done' : 'done'}`}
+                  checked={task.done}
+                  onChange={() => void taskActions.toggle(task)}
+                  label={t(task.done ? 'task.markNotDone' : 'task.markDone', { title: task.title })}
                 />
-                <span className={`min-w-0 flex-1 truncate ${t.done ? 'text-gray-2 line-through' : ''}`}>{t.title}</span>
-                <PriorityBars priority={t.priority} />
+                <span className={`min-w-0 flex-1 truncate ${task.done ? 'text-gray-2 line-through' : ''}`}>
+                  {task.title}
+                </span>
+                <PriorityBars priority={task.priority} />
               </li>
             ))}
           </ul>
@@ -128,9 +168,22 @@ function DayPanel({ date, today }: { date: string; today: string }): React.JSX.E
       </section>
 
       <section>
-        <SectionTitle>New event</SectionTitle>
-        <AddEventForm key={date} date={date} />
+        <SectionTitle>{t('calendar.newEvent')}</SectionTitle>
+        <AddEventForm key={date} date={date} onMore={onNew} />
       </section>
+
+      {deleting && (
+        <ScopeDialog
+          kind="delete"
+          scopes={['this', 'following', 'all']}
+          onClose={() => setDeleting(null)}
+          onChoose={(scope) => {
+            const o = deleting
+            setDeleting(null)
+            void eventActions.removeOccurrence(o.event, o.date, scope)
+          }}
+        />
+      )}
     </aside>
   )
 }
@@ -141,7 +194,9 @@ export function CalendarPage(): React.JSX.Element {
   const pageTurn = useData((s) => s.settings.pageTurn)
   const allEvents = useData((s) => s.events)
   const allTasks = useData((s) => s.tasks)
+  const { t, tn, fmt } = useI18n()
   const [selected, setSelected] = useState(today)
+  const [dialog, setDialog] = useState<EventDialogTarget | null>(null)
   const [view, setView] = useState(() => {
     const d = parseISODate(today)
     return { year: d.getFullYear(), month: d.getMonth() }
@@ -149,13 +204,18 @@ export function CalendarPage(): React.JSX.Element {
 
   const days = useMemo(() => monthGrid(view.year, view.month, weekStart), [view, weekStart])
 
+  // Every occurrence (repeating events expanded) visible in the grid, plus the selected day.
+  const from = days[0] < selected ? days[0] : selected
+  const to = days[days.length - 1] > selected ? days[days.length - 1] : selected
+  const occurrences = useMemo(() => expandEvents(allEvents, from, to), [allEvents, from, to])
+
   // Dots: events + open tasks per day, capped at 3.
   const dots = useMemo(() => {
     const m = new Map<string, number>()
-    for (const e of allEvents) m.set(e.date, (m.get(e.date) ?? 0) + 1)
-    for (const t of allTasks) if (!t.done && t.due_date) m.set(t.due_date, (m.get(t.due_date) ?? 0) + 1)
+    for (const o of occurrences) m.set(o.date, (m.get(o.date) ?? 0) + 1)
+    for (const x of allTasks) if (!x.done && x.due_date) m.set(x.due_date, (m.get(x.due_date) ?? 0) + 1)
     return m
-  }, [allEvents, allTasks])
+  }, [occurrences, allTasks])
 
   // Month changes are small in-page actions: at most a partial refresh.
   const partial = (): void => refresh(pageTurn === 'instant' ? 'instant' : 'partial')
@@ -174,44 +234,60 @@ export function CalendarPage(): React.JSX.Element {
   }
 
   const prefix = `${view.year}-${String(view.month + 1).padStart(2, '0')}`
+  const monthTitle = fmt.monthName(view.month)
 
   return (
     <div className="mx-auto grid max-w-6xl grid-cols-[minmax(0,1.7fr)_minmax(300px,1fr)] gap-8 px-10 py-8">
-      <section aria-label="Month">
+      <section aria-label={t('calendar.monthLabel')}>
         <div className="mb-4 flex items-center gap-2">
           <h2 className="mr-auto text-3xl font-semibold" aria-live="polite">
-            {MONTHS[view.month]} <span className="tnum font-normal text-gray-3">{view.year}</span>
+            {monthTitle} <span className="tnum font-normal text-gray-3">{view.year}</span>
           </h2>
+          <button
+            type="button"
+            className="btn btn-sm w-11 px-0"
+            aria-label={t('calendar.importIcs')}
+            title={t('calendar.importIcs')}
+            onClick={() => void eventActions.importIcs()}
+          >
+            <UploadIcon size={18} />
+          </button>
           <button type="button" className="btn btn-sm" onClick={goToday}>
-            Back to today
+            {t('calendar.backToToday')}
           </button>
           <button
             type="button"
             className="btn btn-sm w-11 px-0"
-            aria-label="Previous month"
+            aria-label={t('calendar.prevMonth')}
             onClick={() => shiftMonth(-1)}
           >
             <ChevronLeft size={20} />
           </button>
-          <button type="button" className="btn btn-sm w-11 px-0" aria-label="Next month" onClick={() => shiftMonth(1)}>
+          <button
+            type="button"
+            className="btn btn-sm w-11 px-0"
+            aria-label={t('calendar.nextMonth')}
+            onClick={() => shiftMonth(1)}
+          >
             <ChevronRight size={20} />
           </button>
         </div>
 
         <div className="grid grid-cols-7 border-b-2 border-ink" aria-hidden="true">
-          {weekdayHeaders(weekStart).map((w) => (
+          {fmt.weekdayHeaders(weekStart).map((w) => (
             <div key={w} className="label-caps py-2 text-center">
               {w}
             </div>
           ))}
         </div>
 
-        <div className="grid grid-cols-7" role="grid" aria-label={`${MONTHS[view.month]} ${view.year}`}>
+        <div className="grid grid-cols-7" role="grid" aria-label={`${monthTitle} ${view.year}`}>
           {days.map((d) => {
             const inMonth = d.startsWith(prefix)
             const isToday = d === today
             const isSelected = d === selected
-            const count = Math.min(3, dots.get(d) ?? 0)
+            const total = dots.get(d) ?? 0
+            const count = Math.min(3, total)
             const dayNum = Number(d.slice(8))
             return (
               <button
@@ -220,8 +296,9 @@ export function CalendarPage(): React.JSX.Element {
                 role="gridcell"
                 aria-selected={isSelected}
                 aria-current={isToday ? 'date' : undefined}
-                aria-label={`${formatLongDate(d)}${count ? `, ${dots.get(d)} items` : ''}`}
+                aria-label={`${fmt.longDate(d)}${total ? `, ${tn('calendar.items', total)}` : ''}`}
                 onClick={() => setSelected(d)}
+                onDoubleClick={() => setDialog({ kind: 'new', date: d })}
                 className={`relative flex h-[4.5rem] cursor-pointer flex-col items-start justify-between border-r border-b border-gray-1 p-2 text-left [&:nth-child(7n+1)]:border-l ${
                   isToday
                     ? 'bg-ink text-paper'
@@ -253,12 +330,20 @@ export function CalendarPage(): React.JSX.Element {
         </div>
         {allEvents.length === 0 && allTasks.length === 0 && (
           <div className="mt-6">
-            <EmptyState title="Your calendar is empty">Pick a day and add an event in the side panel.</EmptyState>
+            <EmptyState title={t('calendar.emptyTitle')}>{t('calendar.emptyHint')}</EmptyState>
           </div>
         )}
       </section>
 
-      <DayPanel date={selected} today={today} />
+      <DayPanel
+        date={selected}
+        today={today}
+        occurrences={occurrences}
+        onOpen={(o) => setDialog({ kind: 'edit', occurrence: o })}
+        onNew={() => setDialog({ kind: 'new', date: selected })}
+      />
+
+      {dialog && <EventDialog target={dialog} onClose={() => setDialog(null)} />}
     </div>
   )
 }

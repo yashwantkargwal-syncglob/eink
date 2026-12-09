@@ -28,24 +28,49 @@ export interface TaskUpdate {
 
 export interface CalendarEvent {
   id: number
-  /** YYYY-MM-DD */
+  /** YYYY-MM-DD. For a repeating event this is the first occurrence. */
   date: string
   /** HH:MM, null = all day */
   time: string | null
+  /** HH:MM, optional end time on the same day */
+  end_time: string | null
   title: string
+  location: string
+  /** RFC 5545 RRULE value (without the "RRULE:" prefix), null = does not repeat. */
+  rrule: string | null
+  /** Occurrence dates (YYYY-MM-DD) removed from a repeating event. */
+  exdates: string[]
+  /** iCalendar UID for imported events, used to update instead of duplicate on re-import. */
+  uid: string | null
   created_at: string
 }
 
 export interface EventCreate {
   date: string
   time?: string | null
+  end_time?: string | null
   title: string
+  location?: string
+  rrule?: string | null
 }
 
 export interface EventUpdate {
   date?: string
   time?: string | null
+  end_time?: string | null
   title?: string
+  location?: string
+  rrule?: string | null
+}
+
+/** Which occurrences of a repeating event an edit or delete applies to (like Google Calendar). */
+export type EditScope = 'this' | 'following' | 'all'
+
+/** One concrete occurrence of an event on a date. */
+export interface Occurrence {
+  event: CalendarEvent
+  date: string
+  recurring: boolean
 }
 
 export interface Note {
@@ -88,9 +113,12 @@ export type ClockFace = 'classic' | 'roman' | 'minimal'
 export type WeekStart = 'mon' | 'sun'
 export type FocusMinutes = 15 | 25 | 50
 export type ShortBreakMinutes = 5 | 10
+export type Locale = 'en' | 'hi' | 'ta'
+export type LanguageSetting = 'system' | Locale
 
 export interface Settings {
   theme: ThemeSetting
+  language: LanguageSetting
   typeface: Typeface
   textSize: TextSize
   grain: boolean
@@ -101,10 +129,12 @@ export interface Settings {
   weekStart: WeekStart
   focusMinutes: FocusMinutes
   shortBreakMinutes: ShortBreakMinutes
+  autoUpdate: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
+  language: 'system',
   typeface: 'serif',
   textSize: 'm',
   grain: true,
@@ -114,12 +144,14 @@ export const DEFAULT_SETTINGS: Settings = {
   secondHand: false,
   weekStart: 'mon',
   focusMinutes: 25,
-  shortBreakMinutes: 5
+  shortBreakMinutes: 5,
+  autoUpdate: true
 }
 
 /** Every allowed value of every setting. Used for IPC validation in main and by the settings UI. */
 export const SETTING_VALUES: { [K in keyof Settings]: readonly Settings[K][] } = {
   theme: ['system', 'paper', 'night'],
+  language: ['system', 'en', 'hi', 'ta'],
   typeface: ['serif', 'sans', 'mono'],
   textSize: ['s', 'm', 'l'],
   grain: [true, false],
@@ -129,7 +161,8 @@ export const SETTING_VALUES: { [K in keyof Settings]: readonly Settings[K][] } =
   secondHand: [false, true],
   weekStart: ['mon', 'sun'],
   focusMinutes: [15, 25, 50],
-  shortBreakMinutes: [5, 10]
+  shortBreakMinutes: [5, 10],
+  autoUpdate: [true, false]
 }
 
 /* ---------- Focus timer ---------- */
@@ -156,11 +189,23 @@ export interface TimerFinished {
   next: FocusMode
 }
 
+/* ---------- Updates ---------- */
+
+export type UpdateState =
+  'disabled' | 'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error'
+
+export interface UpdateStatus {
+  state: UpdateState
+  version?: string
+  percent?: number
+  message?: string
+}
+
 /* ---------- Data / backup ---------- */
 
 export interface BackupData {
   app: 'paperboard'
-  version: 1
+  version: 1 | 2
   exported_at: string
   tasks: Task[]
   events: CalendarEvent[]
@@ -186,6 +231,19 @@ export interface ImportResult {
   counts?: BackupCounts
 }
 
+export interface IcsImportResult {
+  canceled: boolean
+  added: number
+  updated: number
+  skipped: number
+}
+
+export interface EventRemoveResult {
+  /** The event as it was before the change, for Undo. Null if nothing changed. */
+  before: CalendarEvent | null
+  events: CalendarEvent[]
+}
+
 export interface AppInfo {
   version: string
   dataPath: string
@@ -208,8 +266,12 @@ export interface IpcContract {
   'events:list': { args: []; result: CalendarEvent[] }
   'events:create': { args: [EventCreate]; result: CalendarEvent }
   'events:update': { args: [number, EventUpdate]; result: CalendarEvent }
+  'events:updateOccurrence': { args: [number, string, EditScope, EventUpdate]; result: CalendarEvent[] }
   'events:remove': { args: [number]; result: CalendarEvent | null }
+  'events:removeOccurrence': { args: [number, string, EditScope]; result: EventRemoveResult }
   'events:restore': { args: [CalendarEvent[]]; result: CalendarEvent[] }
+  'events:importIcs': { args: []; result: IcsImportResult }
+  'events:exportIcs': { args: []; result: ExportResult }
 
   'notes:list': { args: []; result: Note[] }
   'notes:create': { args: [NoteCreate]; result: Note }
@@ -236,6 +298,14 @@ export interface IpcContract {
   'window:setFullScreen': { args: [boolean]; result: boolean }
   'window:isFullScreen': { args: []; result: boolean }
 
+  'mini:toggle': { args: []; result: boolean }
+  'mini:isOpen': { args: []; result: boolean }
+  'mini:close': { args: []; result: void }
+
+  'update:status': { args: []; result: UpdateStatus }
+  'update:check': { args: []; result: UpdateStatus }
+  'update:install': { args: []; result: void }
+
   'app:ready': { args: []; result: void }
   'app:info': { args: []; result: AppInfo }
 }
@@ -249,6 +319,9 @@ export interface IpcEvents {
   'window:fullscreen': boolean
   'app:navigate': Page
   'data:changed': null
+  'settings:changed': Settings
+  'mini:open': boolean
+  'update:status': UpdateStatus
 }
 
 export type IpcEventName = keyof IpcEvents
@@ -270,8 +343,12 @@ export interface PaperboardApi {
     list(): Promise<CalendarEvent[]>
     create(input: EventCreate): Promise<CalendarEvent>
     update(id: number, patch: EventUpdate): Promise<CalendarEvent>
+    updateOccurrence(id: number, date: string, scope: EditScope, patch: EventUpdate): Promise<CalendarEvent[]>
     remove(id: number): Promise<CalendarEvent | null>
+    removeOccurrence(id: number, date: string, scope: EditScope): Promise<EventRemoveResult>
     restore(events: CalendarEvent[]): Promise<CalendarEvent[]>
+    importIcs(): Promise<IcsImportResult>
+    exportIcs(): Promise<ExportResult>
   }
   notes: {
     list(): Promise<Note[]>
@@ -303,6 +380,16 @@ export interface PaperboardApi {
   window: {
     setFullScreen(on: boolean): Promise<boolean>
     isFullScreen(): Promise<boolean>
+  }
+  mini: {
+    toggle(): Promise<boolean>
+    isOpen(): Promise<boolean>
+    close(): Promise<void>
+  }
+  update: {
+    status(): Promise<UpdateStatus>
+    check(): Promise<UpdateStatus>
+    install(): Promise<void>
   }
   app: {
     ready(): Promise<void>

@@ -92,9 +92,11 @@ interface AnalogClockProps {
   face: ClockFace
   seconds: boolean
   size?: number | string
+  /** Accessible label, e.g. "Analog clock showing 14:05". */
+  label: string
 }
 
-export function AnalogClock({ time, face, seconds, size = 300 }: AnalogClockProps): React.JSX.Element {
+export function AnalogClock({ time, face, seconds, size = 300, label }: AnalogClockProps): React.JSX.Element {
   const h = time.getHours() % 12
   const m = time.getMinutes()
   const s = time.getSeconds()
@@ -105,7 +107,7 @@ export function AnalogClock({ time, face, seconds, size = 300 }: AnalogClockProp
       viewBox="0 0 200 200"
       style={{ width: size, height: size }}
       role="img"
-      aria-label={`Analog clock showing ${time.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}
+      aria-label={label}
       className="block max-w-full"
     >
       <Face face={face} />

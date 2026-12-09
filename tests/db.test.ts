@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { migrations, runMigrations } from '../src/main/db/migrations'
 import { createRepos, type Repos } from '../src/main/db/repos'
 import { seedSampleData } from '../src/main/db/seed'
+import { expandEvents } from '@shared/recurrence'
 import { DEFAULT_SETTINGS } from '@shared/types'
 import { backup, ValidationError } from '@shared/validate'
 
@@ -88,6 +89,99 @@ describe('events repository', () => {
     expect(repos.events.list()).toHaveLength(0)
     repos.events.restore([e])
     expect(repos.events.get(e.id)).toEqual(e)
+  })
+})
+
+describe('recurring events (Google Calendar style edits)', () => {
+  const weekly = (): number =>
+    repos.events.create({ date: '2026-12-02', time: '09:00', title: 'Weekly', rrule: 'FREQ=WEEKLY;BYDAY=WE' }).id
+  const occ = (title?: string): string[] =>
+    expandEvents(repos.events.list(), '2026-12-01', '2027-01-31')
+      .filter((o) => !title || o.event.title === title)
+      .map((o) => o.date)
+
+  it('stores the new event fields', () => {
+    const e = repos.events.create({
+      date: '2026-12-09',
+      time: '09:00',
+      end_time: '08:00',
+      title: 'x',
+      location: 'Room 1',
+      rrule: 'FREQ=DAILY;COUNT=2'
+    })
+    // An end time before the start is dropped.
+    expect(e).toMatchObject({ end_time: null, location: 'Room 1', rrule: 'FREQ=DAILY;COUNT=2', exdates: [] })
+    expect(repos.events.update(e.id, { end_time: '10:00' }).end_time).toBe('10:00')
+    // All-day events have no end time; non-repeating events have no exdates.
+    expect(repos.events.update(e.id, { time: null }).end_time).toBeNull()
+    expect(repos.events.update(e.id, { rrule: null }).exdates).toEqual([])
+  })
+
+  it('"this" edit detaches one occurrence', () => {
+    const id = weekly()
+    repos.events.updateOccurrence(id, '2026-12-16', 'this', { title: 'Moved', date: '2026-12-17' })
+    expect(repos.events.get(id)!.exdates).toEqual(['2026-12-16'])
+    expect(occ('Moved')).toEqual(['2026-12-17'])
+    expect(occ('Weekly')).not.toContain('2026-12-16')
+    expect(occ('Weekly')).toContain('2026-12-23')
+  })
+
+  it('"following" edit splits the series', () => {
+    const id = weekly()
+    repos.events.updateOccurrence(id, '2026-12-16', 'following', { title: 'Later' })
+    expect(repos.events.get(id)!.rrule).toBe('FREQ=WEEKLY;BYDAY=WE;UNTIL=20261215')
+    expect(occ('Weekly')).toEqual(['2026-12-02', '2026-12-09'])
+    expect(occ('Later').slice(0, 3)).toEqual(['2026-12-16', '2026-12-23', '2026-12-30'])
+  })
+
+  it('"all" edit changes the whole series and moves it by the same number of days', () => {
+    const id = weekly()
+    repos.events.updateOccurrence(id, '2026-12-16', 'all', { title: 'Renamed', time: '10:00' })
+    expect(repos.events.list()).toHaveLength(1)
+    expect(repos.events.get(id)).toMatchObject({ title: 'Renamed', time: '10:00', date: '2026-12-02' })
+    repos.events.updateOccurrence(id, '2026-12-16', 'all', { date: '2026-12-18', rrule: 'FREQ=WEEKLY;BYDAY=FR' })
+    expect(repos.events.get(id)!.date).toBe('2026-12-04')
+    expect(occ().slice(0, 2)).toEqual(['2026-12-04', '2026-12-11'])
+  })
+
+  it('deletes one, following or all occurrences, with an undo copy', () => {
+    const id = weekly()
+    const one = repos.events.removeOccurrence(id, '2026-12-09', 'this')
+    expect(one.before!.exdates).toEqual([])
+    expect(occ()).not.toContain('2026-12-09')
+
+    repos.events.removeOccurrence(id, '2026-12-23', 'following')
+    expect(occ()).toEqual(['2026-12-02', '2026-12-16'])
+
+    // Undo restores the series exactly as it was.
+    const all = repos.events.removeOccurrence(id, '2026-12-02', 'all')
+    expect(repos.events.list()).toHaveLength(0)
+    repos.events.restore([all.before!])
+    expect(occ()).toEqual(['2026-12-02', '2026-12-16'])
+  })
+
+  it('deleting the only remaining occurrence deletes the event', () => {
+    const e = repos.events.create({ date: '2026-12-02', title: 'Twice', rrule: 'FREQ=DAILY;COUNT=2' })
+    repos.events.removeOccurrence(e.id, '2026-12-02', 'this')
+    expect(repos.events.get(e.id)).not.toBeNull()
+    repos.events.removeOccurrence(e.id, '2026-12-03', 'this')
+    expect(repos.events.get(e.id)).toBeNull()
+  })
+
+  it('imports .ics events and updates them by UID instead of duplicating', () => {
+    const parsed = {
+      uid: 'abc@google.com',
+      title: 'Imported',
+      date: '2026-12-10',
+      time: '08:00',
+      end_time: '09:00',
+      location: '',
+      rrule: 'FREQ=DAILY;COUNT=3',
+      exdates: []
+    }
+    expect(repos.events.importMany([parsed])).toEqual({ added: 1, updated: 0 })
+    expect(repos.events.importMany([{ ...parsed, title: 'Renamed' }])).toEqual({ added: 0, updated: 1 })
+    expect(repos.events.list()).toEqual([expect.objectContaining({ uid: 'abc@google.com', title: 'Renamed' })])
   })
 })
 

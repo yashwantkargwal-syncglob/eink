@@ -10,17 +10,37 @@ files:
   - '!**/*.map'
   - '!**/node_modules/*/{CHANGELOG.md,README.md,README,readme.md,readme}'
   - '!**/node_modules/*/{test,__tests__,tests,powered-test,example,examples}'
+  - '!**/node_modules/better-sqlite3/{deps,src,docs,binding.gyp}'
   - '!**/node_modules/better-sqlite3/{deps,src,docs}/**'
 asarUnpack:
   - resources/**
   - '**/*.node'
 npmRebuild: false
+
+# ---- Size: ship only what the app uses ----
+# Chromium UI strings only for the app's languages (saves ~45 MB of locales/*.pak).
+electronLanguages:
+  - en-US
+  - hi
+  - ta
+compression: maximum
+# Removes the DirectX shader compiler (only used by WebGPU) on Windows. See scripts/after-pack.cjs.
+afterPack: scripts/after-pack.cjs
+
+# Auto-update: no `publish` here on purpose. .github/workflows/release.yml adds
+# `publish: github <your-user>/<your-repo>` when it builds a release, so only builds from your own
+# repository contain app-update.yml and can update. Local builds never update.
+
 win:
   executableName: Paperboard
   icon: build/icon.png
   target:
     - target: nsis
       arch: [x64]
+  files:
+    # better-sqlite3 ships prebuilt binaries for every platform; keep only the one this build needs.
+    - '!**/node_modules/better-sqlite3/prebuilds/{darwin,linux,linuxmusl}-*.node'
+    - '!**/node_modules/better-sqlite3/prebuilds/win32-arm64.node'
 nsis:
   oneClick: false
   perMachine: false
@@ -29,13 +49,19 @@ nsis:
   shortcutName: ${productName}
   uninstallDisplayName: ${productName}
   createDesktopShortcut: always
+  differentialPackage: true
 mac:
   icon: build/icon.png
   category: public.app-category.productivity
   target:
     - target: dmg
       arch: [x64, arm64]
+    # electron-updater needs the zip on macOS.
+    - target: zip
+      arch: [x64, arm64]
   notarize: false
+  files:
+    - '!**/node_modules/better-sqlite3/prebuilds/{win32,linux,linuxmusl}-*.node'
 dmg:
   artifactName: ${productName}-${version}-${arch}.${ext}
 linux:
@@ -44,5 +70,8 @@ linux:
   maintainer: Paperboard
   target:
     - AppImage
+  files:
+    - '!**/node_modules/better-sqlite3/prebuilds/{win32,darwin,linuxmusl}-*.node'
+    - '!**/node_modules/better-sqlite3/prebuilds/linux-arm64.node'
 appImage:
   artifactName: ${productName}-${version}.${ext}

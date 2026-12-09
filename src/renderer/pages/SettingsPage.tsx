@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { AppInfo, Settings } from '@shared/types'
+import { LANGUAGE_NAMES, LOCALE_CODES } from '@shared/i18n'
+import type { AppInfo, Settings, UpdateStatus } from '@shared/types'
 import { Segmented, type SegmentOption } from '../components/Controls'
+import { useI18n, type I18n } from '../i18n'
 import { api, call } from '../lib/api'
-import { loadAll, updateSettings, useData } from '../store/data'
+import { events as eventActions, loadAll, updateSettings, useData } from '../store/data'
 import { showToast } from '../store/ui'
 
 function Group({ title, children }: { title: string; children: ReactNode }): React.JSX.Element {
@@ -20,7 +22,7 @@ function Row({
   children
 }: {
   label: string
-  description: string
+  description: ReactNode
   children: ReactNode
 }): React.JSX.Element {
   return (
@@ -55,24 +57,10 @@ function SettingControl<K extends keyof Settings>({
   )
 }
 
-const ON_OFF = [
-  { value: true, label: 'On' },
-  { value: false, label: 'Off' }
-] as const
-
-const SHORTCUTS: [string, string][] = [
-  ['1 – 5', 'Switch page: Clock, Tasks, Calendar, Notes, Focus'],
-  [',', 'Open settings'],
-  ['Esc', 'Close settings'],
-  ['N', 'New task'],
-  ['Space', 'Start or pause the timer (on Focus)'],
-  ['Ctrl/⌘ + F', 'Search tasks'],
-  ['Enter / Esc', 'Save / cancel while editing a task']
-]
-
 function ResetButton(): React.JSX.Element {
   const [armed, setArmed] = useState(false)
   const timer = useRef<number | null>(null)
+  const { t } = useI18n()
   useEffect(
     () => () => {
       if (timer.current) window.clearTimeout(timer.current)
@@ -90,71 +78,163 @@ function ResetButton(): React.JSX.Element {
     const ok = await call(() => api.data.reset().then(() => true), { save: true })
     if (ok) {
       await loadAll()
-      showToast('All data was reset')
+      showToast(t('toast.reset'))
     }
   }
   return (
     <button
       type="button"
-      className={`btn btn-sm w-56 ${armed ? 'btn-primary' : ''}`}
+      className={`btn btn-sm min-w-56 ${armed ? 'btn-primary' : ''}`}
       onClick={() => void click()}
       aria-live="polite"
     >
-      {armed ? 'Click again to erase all' : 'Reset all data'}
+      {armed ? t('set.resetConfirm') : t('set.resetBtn')}
     </button>
+  )
+}
+
+function updateText(i: I18n, s: UpdateStatus): string {
+  switch (s.state) {
+    case 'disabled':
+      return i.t('update.disabled')
+    case 'idle':
+      return i.t('update.idle')
+    case 'checking':
+      return i.t('update.checking')
+    case 'available':
+      return i.t('update.available', { version: s.version ?? '' })
+    case 'not-available':
+      return i.t('update.notAvailable')
+    case 'downloading':
+      return i.t('update.downloading', { percent: s.percent ?? 0 })
+    case 'downloaded':
+      return i.t('update.downloaded', { version: s.version ?? '' })
+    case 'error':
+      return i.t('update.error', { message: s.message ?? '' })
+  }
+}
+
+function UpdatesGroup(): React.JSX.Element {
+  const i = useI18n()
+  const { t } = i
+  const [status, setStatus] = useState<UpdateStatus>({ state: 'idle' })
+  useEffect(() => {
+    void call(() => api.update.status()).then((s) => s && setStatus(s))
+    return api.on('update:status', setStatus)
+  }, [])
+  const disabled = status.state === 'disabled'
+  const busy = status.state === 'checking' || status.state === 'downloading'
+  return (
+    <Group title={t('settings.updates')}>
+      <Row label={t('set.autoUpdate')} description={t('set.autoUpdateDesc')}>
+        <SettingControl
+          name="autoUpdate"
+          label={t('set.autoUpdate')}
+          options={[
+            { value: true, label: t('common.on') },
+            { value: false, label: t('common.off') }
+          ]}
+        />
+      </Row>
+      <Row label={t('settings.updates')} description={<span aria-live="polite">{updateText(i, status)}</span>}>
+        {status.state === 'downloaded' ? (
+          <button type="button" className="btn btn-sm btn-primary min-w-56" onClick={() => void api.update.install()}>
+            {t('set.restartUpdate')}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn btn-sm min-w-56"
+            disabled={disabled || busy}
+            onClick={() => void call(() => api.update.check()).then((s) => s && setStatus(s))}
+          >
+            {t('set.checkNow')}
+          </button>
+        )}
+      </Row>
+    </Group>
   )
 }
 
 export function SettingsPage(): React.JSX.Element {
   const fullscreen = useData((s) => s.fullscreen)
+  const miniOpen = useData((s) => s.miniOpen)
   const [info, setInfo] = useState<AppInfo | null>(null)
+  const i = useI18n()
+  const { t, fmt } = i
 
   useEffect(() => {
-    void call(() => api.app.info()).then((i) => i && setInfo(i))
+    void call(() => api.app.info()).then((x) => x && setInfo(x))
   }, [])
 
   const exportData = async (): Promise<void> => {
     const res = await call(() => api.data.export())
-    if (res && !res.canceled) showToast(`Backup saved to ${res.path}`)
+    if (res && !res.canceled && res.path) showToast(t('toast.backupSaved', { path: res.path }))
   }
 
   const importData = async (): Promise<void> => {
     const res = await call(() => api.data.import(), { save: true })
     if (res && !res.canceled && res.counts) {
       await loadAll()
-      showToast(`Imported ${res.counts.tasks} tasks, ${res.counts.events} events and ${res.counts.notes} notes`)
+      showToast(t('toast.imported', { ...res.counts }))
     }
   }
 
+  const onOff = [
+    { value: true, label: t('common.on') },
+    { value: false, label: t('common.off') }
+  ] as const
+
+  const shortcuts: [string, string][] = [
+    ['1 – 5', t('shortcut.pages')],
+    [',', t('shortcut.settings')],
+    ['Esc', t('shortcut.closeSettings')],
+    ['N', t('shortcut.newTask')],
+    ['M', t('shortcut.mini')],
+    ['Space', t('shortcut.space')],
+    ['Ctrl/⌘ + F', t('shortcut.search')],
+    ['Enter / Esc', t('shortcut.edit')]
+  ]
+
   return (
     <div className="mx-auto max-w-4xl px-10 py-8" data-testid="settings-page">
-      <Group title="Display">
-        <Row label="Theme" description="System follows your operating system’s light or dark mode.">
+      <Group title={t('settings.display')}>
+        <Row label={t('set.theme')} description={t('set.themeDesc')}>
           <SettingControl
             name="theme"
-            label="Theme"
+            label={t('set.theme')}
             options={[
-              { value: 'system', label: 'System' },
-              { value: 'paper', label: 'Paper' },
-              { value: 'night', label: 'Night' }
+              { value: 'system', label: t('theme.system') },
+              { value: 'paper', label: t('theme.paper') },
+              { value: 'night', label: t('theme.night') }
             ]}
           />
         </Row>
-        <Row label="Typeface" description="The font used for all text.">
+        <Row label={t('set.language')} description={t('set.languageDesc')}>
+          <SettingControl
+            name="language"
+            label={t('set.language')}
+            options={[
+              { value: 'system', label: t('lang.system') },
+              ...LOCALE_CODES.map((code) => ({ value: code, label: LANGUAGE_NAMES[code] }))
+            ]}
+          />
+        </Row>
+        <Row label={t('set.typeface')} description={t('set.typefaceDesc')}>
           <SettingControl
             name="typeface"
-            label="Typeface"
+            label={t('set.typeface')}
             options={[
-              { value: 'serif', label: 'Serif' },
-              { value: 'sans', label: 'Sans' },
-              { value: 'mono', label: 'Mono' }
+              { value: 'serif', label: t('font.serif') },
+              { value: 'sans', label: t('font.sans') },
+              { value: 'mono', label: t('font.mono') }
             ]}
           />
         </Row>
-        <Row label="Text size" description="Scales all text and controls.">
+        <Row label={t('set.textSize')} description={t('set.textSizeDesc')}>
           <SettingControl
             name="textSize"
-            label="Text size"
+            label={t('set.textSize')}
             options={[
               { value: 's', label: 'S' },
               { value: 'm', label: 'M' },
@@ -162,122 +242,137 @@ export function SettingsPage(): React.JSX.Element {
             ]}
           />
         </Row>
-        <Row label="Paper grain" description="A faint paper texture over the screen.">
-          <SettingControl name="grain" label="Paper grain" options={ON_OFF} />
+        <Row label={t('set.grain')} description={t('set.grainDesc')}>
+          <SettingControl name="grain" label={t('set.grain')} options={onOff} />
         </Row>
-        <Row label="Full screen" description="Fill the whole screen, like a dedicated device.">
+        <Row label={t('set.fullscreen')} description={t('set.fullscreenDesc')}>
           <Segmented
-            label="Full screen"
+            label={t('set.fullscreen')}
             value={fullscreen}
-            options={ON_OFF}
+            options={onOff}
             size="sm"
             onChange={(on) => void call(() => api.window.setFullScreen(on))}
           />
         </Row>
+        <Row label={t('set.mini')} description={t('set.miniDesc')}>
+          <button
+            type="button"
+            className="btn btn-sm min-w-56"
+            aria-pressed={miniOpen}
+            onClick={() => void call(() => api.mini.toggle())}
+          >
+            {miniOpen ? t('set.miniClose') : t('set.miniOpen')}
+          </button>
+        </Row>
       </Group>
 
-      <Group title="Refresh">
-        <Row
-          label="Page turn"
-          description="Full flash clears the screen like e-paper. Partial is a light flicker. Instant has none."
-        >
+      <Group title={t('settings.refresh')}>
+        <Row label={t('set.pageTurn')} description={t('set.pageTurnDesc')}>
           <SettingControl
             name="pageTurn"
-            label="Page turn"
+            label={t('set.pageTurn')}
             options={[
-              { value: 'full', label: 'Full flash' },
-              { value: 'partial', label: 'Partial' },
-              { value: 'instant', label: 'Instant' }
+              { value: 'full', label: t('turn.full') },
+              { value: 'partial', label: t('turn.partial') },
+              { value: 'instant', label: t('turn.instant') }
             ]}
           />
         </Row>
       </Group>
 
-      <Group title="Clock">
-        <Row label="Clock face" description="Classic numerals, Roman numerals, or just ticks.">
+      <Group title={t('settings.clock')}>
+        <Row label={t('set.clockFace')} description={t('set.clockFaceDesc')}>
           <SettingControl
             name="clockFace"
-            label="Clock face"
+            label={t('set.clockFace')}
             options={[
-              { value: 'classic', label: 'Classic' },
-              { value: 'roman', label: 'Roman' },
-              { value: 'minimal', label: 'Minimal' }
+              { value: 'classic', label: t('face.classic') },
+              { value: 'roman', label: t('face.roman') },
+              { value: 'minimal', label: t('face.minimal') }
             ]}
           />
         </Row>
-        <Row label="Time format" description="Used everywhere times are shown.">
+        <Row label={t('set.timeFormat')} description={t('set.timeFormatDesc')}>
           <SettingControl
             name="hour12"
-            label="Time format"
+            label={t('set.timeFormat')}
             options={[
-              { value: false, label: '24-hour' },
-              { value: true, label: '12-hour' }
+              { value: false, label: t('format.24') },
+              { value: true, label: t('format.12') }
             ]}
           />
         </Row>
-        <Row label="Second hand" description="Redraws the clock every second instead of every minute.">
-          <SettingControl name="secondHand" label="Second hand" options={ON_OFF} />
+        <Row label={t('set.secondHand')} description={t('set.secondHandDesc')}>
+          <SettingControl name="secondHand" label={t('set.secondHand')} options={onOff} />
         </Row>
       </Group>
 
-      <Group title="Calendar & Focus">
-        <Row label="Week starts on" description="First column of the month grid.">
+      <Group title={t('settings.calFocus')}>
+        <Row label={t('set.weekStart')} description={t('set.weekStartDesc')}>
           <SettingControl
             name="weekStart"
-            label="Week starts on"
+            label={t('set.weekStart')}
             options={[
-              { value: 'mon', label: 'Monday' },
-              { value: 'sun', label: 'Sunday' }
+              { value: 'mon', label: fmt.weekdayName('MO', 'long') },
+              { value: 'sun', label: fmt.weekdayName('SU', 'long') }
             ]}
           />
         </Row>
-        <Row label="Focus length" description="Length of one focus session.">
+        <Row label={t('set.focusLength')} description={t('set.focusLengthDesc')}>
           <SettingControl
             name="focusMinutes"
-            label="Focus length"
-            options={[
-              { value: 15, label: '15 min' },
-              { value: 25, label: '25 min' },
-              { value: 50, label: '50 min' }
-            ]}
+            label={t('set.focusLength')}
+            options={([15, 25, 50] as const).map((m) => ({ value: m, label: t('set.minutes', { count: m }) }))}
           />
         </Row>
-        <Row label="Short break" description="A long break is three times as long.">
+        <Row label={t('set.shortBreak')} description={t('set.shortBreakDesc')}>
           <SettingControl
             name="shortBreakMinutes"
-            label="Short break"
-            options={[
-              { value: 5, label: '5 min' },
-              { value: 10, label: '10 min' }
-            ]}
+            label={t('set.shortBreak')}
+            options={([5, 10] as const).map((m) => ({ value: m, label: t('set.minutes', { count: m }) }))}
           />
         </Row>
       </Group>
 
-      <Group title="Data">
-        <Row label="Export" description="Save a JSON backup of all tasks, events, notes and settings.">
-          <button type="button" className="btn btn-sm w-56" onClick={() => void exportData()}>
-            Export backup…
+      <Group title={t('settings.calendarData')}>
+        <Row label={t('set.icsImport')} description={t('set.icsImportDesc')}>
+          <button type="button" className="btn btn-sm min-w-56" onClick={() => void eventActions.importIcs()}>
+            {t('set.icsImportBtn')}
           </button>
         </Row>
-        <Row label="Import" description="Replace all data with a backup file. You will be asked to confirm.">
-          <button type="button" className="btn btn-sm w-56" onClick={() => void importData()}>
-            Import backup…
-          </button>
-        </Row>
-        <Row label="Reset" description="Erase all tasks, events, notes, focus history and settings.">
-          <ResetButton />
-        </Row>
-        <Row label="Data folder" description={info ? info.dataPath : 'Where paperboard.db is stored.'}>
-          <button type="button" className="btn btn-sm w-56" onClick={() => void call(() => api.data.openFolder())}>
-            Open data folder
+        <Row label={t('set.icsExport')} description={t('set.icsExportDesc')}>
+          <button type="button" className="btn btn-sm min-w-56" onClick={() => void eventActions.exportIcs()}>
+            {t('set.icsExportBtn')}
           </button>
         </Row>
       </Group>
 
-      <Group title="Keyboard shortcuts">
+      <Group title={t('settings.data')}>
+        <Row label={t('set.export')} description={t('set.exportDesc')}>
+          <button type="button" className="btn btn-sm min-w-56" onClick={() => void exportData()}>
+            {t('set.exportBtn')}
+          </button>
+        </Row>
+        <Row label={t('set.import')} description={t('set.importDesc')}>
+          <button type="button" className="btn btn-sm min-w-56" onClick={() => void importData()}>
+            {t('set.importBtn')}
+          </button>
+        </Row>
+        <Row label={t('set.reset')} description={t('set.resetDesc')}>
+          <ResetButton />
+        </Row>
+        <Row label={t('set.folder')} description={info ? info.dataPath : t('set.folderDesc')}>
+          <button type="button" className="btn btn-sm min-w-56" onClick={() => void call(() => api.data.openFolder())}>
+            {t('set.folderBtn')}
+          </button>
+        </Row>
+      </Group>
+
+      <UpdatesGroup />
+
+      <Group title={t('settings.shortcuts')}>
         <dl className="grid grid-cols-[10rem_1fr] gap-y-0">
-          {SHORTCUTS.map(([k, d]) => (
+          {shortcuts.map(([k, d]) => (
             <div key={k} className="contents">
               <dt className="border-b border-gray-1 py-2.5">
                 <kbd className="border-2 border-ink px-1.5 py-0.5 font-mono text-sm">{k}</kbd>
@@ -289,7 +384,7 @@ export function SettingsPage(): React.JSX.Element {
       </Group>
 
       <p className="pb-4 text-center font-sans text-xs text-gray-2">
-        Paperboard {info?.version ?? ''} · Press Esc to close settings
+        {t('settings.footer', { version: info?.version ?? '' })}
       </p>
     </div>
   )

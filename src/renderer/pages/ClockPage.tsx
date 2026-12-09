@@ -1,9 +1,12 @@
 import { useMemo } from 'react'
-import { dueInfo, formatLongDate, formatTime, toISODate, WEEKDAYS } from '@shared/date'
+import { toISODate } from '@shared/date'
+import { expandEvents } from '@shared/recurrence'
 import { upNext } from '@shared/tasks'
 import { AnalogClock } from '../components/AnalogClock'
 import { Checkbox, EmptyState, PriorityBars, SectionTitle } from '../components/Controls'
+import { RepeatIcon } from '../components/Icons'
 import { useNow, useToday } from '../hooks/useNow'
+import { useI18n } from '../i18n'
 import { quoteOfTheDay } from '../lib/quotes'
 import { tasks as taskActions, useData } from '../store/data'
 import { navigate } from '../store/ui'
@@ -14,18 +17,29 @@ function ClockHero(): React.JSX.Element {
   const seconds = useData((s) => s.settings.secondHand)
   const hour12 = useData((s) => s.settings.hour12)
   const now = useNow(seconds ? 'second' : 'minute')
-  const time = formatTime(now, hour12)
-  const [main, suffix] = hour12 ? time.split(' ') : [time, '']
+  const { t, fmt } = useI18n()
+  const { main, period, periodFirst } = fmt.timeParts(now, hour12)
+  const iso = toISODate(now)
+  const suffix = period && <span className="mx-2 align-top text-2xl font-semibold">{period}</span>
   return (
-    <section aria-label="Clock" className="flex flex-col items-center gap-6">
-      <AnalogClock time={now} face={face} seconds={seconds} size="clamp(220px, calc(100vh - 470px), 300px)" />
+    <section aria-label={t('clock.aria')} className="flex flex-col items-center gap-6">
+      <AnalogClock
+        time={now}
+        face={face}
+        seconds={seconds}
+        size="clamp(220px, calc(100vh - 470px), 300px)"
+        label={t('clock.analogAria', { time: fmt.time(now, hour12) })}
+      />
       <div className="text-center">
         <p className="tnum text-[4.25rem] leading-none font-semibold tracking-tight" aria-live="off">
+          {periodFirst && suffix}
           {main}
-          {suffix && <span className="ml-2 align-top text-2xl font-semibold">{suffix}</span>}
+          {!periodFirst && suffix}
         </p>
-        <p className="mt-3 text-xl">{WEEKDAYS[now.getDay()]}</p>
-        <p className="text-gray-3">{formatLongDate(toISODate(now)).split(', ')[1]}</p>
+        <p className="mt-3 text-xl">{fmt.weekdayLong(iso)}</p>
+        <p className="text-gray-3">
+          {fmt.dayMonth(iso)} {now.getFullYear()}
+        </p>
       </div>
     </section>
   )
@@ -35,8 +49,9 @@ function UpNext({ today }: { today: string }): React.JSX.Element {
   const allTasks = useData((s) => s.tasks)
   const pageTurn = useData((s) => s.settings.pageTurn)
   const list = useMemo(() => upNext(allTasks, today, 3), [allTasks, today])
+  const { t, fmt } = useI18n()
   return (
-    <section aria-label="Up next">
+    <section aria-label={t('clock.upNext')}>
       <SectionTitle
         aside={
           <button
@@ -44,32 +59,32 @@ function UpNext({ today }: { today: string }): React.JSX.Element {
             className="cursor-pointer underline underline-offset-2 hover:no-underline"
             onClick={() => navigate('tasks', pageTurn)}
           >
-            All tasks
+            {t('clock.allTasks')}
           </button>
         }
       >
-        Up next
+        {t('clock.upNext')}
       </SectionTitle>
       {list.length === 0 ? (
-        <EmptyState title="Nothing left to do">All open tasks are done. Enjoy the quiet.</EmptyState>
+        <EmptyState title={t('clock.nothingLeft')}>{t('clock.nothingLeftHint')}</EmptyState>
       ) : (
         <ul>
-          {list.map((t) => {
-            const due = dueInfo(t.due_date, t.done, today)
+          {list.map((task) => {
+            const due = fmt.due(task.due_date, task.done, today)
             return (
-              <li key={t.id} className="flex items-center gap-1 border-b border-gray-1">
+              <li key={task.id} className="flex items-center gap-1 border-b border-gray-1">
                 <Checkbox
-                  checked={t.done}
-                  onChange={() => void taskActions.toggle(t)}
-                  label={`Mark “${t.title}” done`}
+                  checked={task.done}
+                  onChange={() => void taskActions.toggle(task)}
+                  label={t('task.markDone', { title: task.title })}
                 />
-                <span className="min-w-0 flex-1 truncate">{t.title}</span>
+                <span className="min-w-0 flex-1 truncate">{task.title}</span>
                 {due && (
                   <span className={`shrink-0 font-sans text-xs ${due.overdue ? 'font-bold underline' : 'text-gray-3'}`}>
                     {due.label}
                   </span>
                 )}
-                <PriorityBars priority={t.priority} />
+                <PriorityBars priority={task.priority} />
               </li>
             )
           })}
@@ -83,23 +98,26 @@ function TodayPanel({ today }: { today: string }): React.JSX.Element {
   const events = useData((s) => s.events)
   const hour12 = useData((s) => s.settings.hour12)
   const focusToday = useData((s) => s.focusToday)
-  const todays = useMemo(
-    () => events.filter((e) => e.date === today).sort((a, b) => (a.time ?? '').localeCompare(b.time ?? '')),
-    [events, today]
-  )
+  const todays = useMemo(() => expandEvents(events, today, today), [events, today])
+  const { t, tn, fmt } = useI18n()
   return (
-    <section aria-label="Today">
-      <SectionTitle aside={`${focusToday} focus ${focusToday === 1 ? 'session' : 'sessions'}`}>Today</SectionTitle>
+    <section aria-label={t('clock.today')}>
+      <SectionTitle aside={tn('clock.focusSessions', focusToday)}>{t('clock.today')}</SectionTitle>
       {todays.length === 0 ? (
-        <p className="py-2 text-gray-3">No events today.</p>
+        <p className="py-2 text-gray-3">{t('clock.noEvents')}</p>
       ) : (
         <ul>
-          {todays.map((e) => (
+          {todays.map(({ event: e, recurring }) => (
             <li key={e.id} className="flex min-h-11 items-center gap-4 border-b border-gray-1">
-              <span className="tnum w-20 shrink-0 font-sans text-sm text-gray-3">
-                {e.time ? formatTime(e.time, hour12) : 'All day'}
+              <span className="tnum w-24 shrink-0 font-sans text-sm text-gray-3">
+                {e.time ? fmt.time(e.time, hour12) : t('common.allDay')}
               </span>
-              <span className="min-w-0 truncate">{e.title}</span>
+              <span className="min-w-0 flex-1 truncate">{e.title}</span>
+              {recurring && (
+                <span className="shrink-0 text-gray-2" title={t('calendar.repeating')}>
+                  <RepeatIcon size={16} />
+                </span>
+              )}
             </li>
           ))}
         </ul>

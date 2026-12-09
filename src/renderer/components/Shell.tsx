@@ -1,18 +1,10 @@
-import { formatCountdown, formatTime } from '@shared/date'
+import { formatCountdown } from '@shared/date'
 import type { Page } from '@shared/types'
 import { useCountdown, useNow } from '../hooks/useNow'
+import { useI18n } from '../i18n'
 import { useData } from '../store/data'
 import { dismissToast, navigate, useUi } from '../store/ui'
 import { CalendarIcon, ClockIcon, CloseIcon, FocusIcon, NotesIcon, SettingsIcon, TasksIcon } from './Icons'
-
-const PAGE_TITLES: Record<Page, string> = {
-  clock: 'Clock',
-  tasks: 'Tasks',
-  calendar: 'Calendar',
-  notes: 'Notes',
-  focus: 'Focus',
-  settings: 'Settings'
-}
 
 /* ---------------- Title bar ---------------- */
 
@@ -33,16 +25,27 @@ export function TitleBar(): React.JSX.Element {
 
 function StatusTime(): React.JSX.Element {
   const hour12 = useData((s) => s.settings.hour12)
+  const { fmt } = useI18n()
   const now = useNow('minute')
-  return <span className="tnum font-sans text-sm font-semibold">{formatTime(now, hour12)}</span>
+  return <span className="tnum font-sans text-sm font-semibold">{fmt.time(now, hour12)}</span>
 }
 
 function SavedIndicator(): React.JSX.Element {
   const pending = useUi((s) => s.pendingSaves)
-  // Fixed width so the label never shifts the layout.
+  const { t } = useI18n()
+  // Both labels are laid out invisibly in the same grid cell, so the width fits the longer one
+  // in every language and switching between them never shifts the layout.
   return (
-    <span className="w-[4.5rem] text-right font-sans text-xs text-gray-3" role="status" aria-live="polite">
-      {pending > 0 ? 'Saving…' : 'Saved'}
+    <span className="grid text-right font-sans text-xs text-gray-3">
+      <span className="invisible col-start-1 row-start-1" aria-hidden="true">
+        {t('common.saving')}
+      </span>
+      <span className="invisible col-start-1 row-start-1" aria-hidden="true">
+        {t('common.saved')}
+      </span>
+      <span className="col-start-1 row-start-1" role="status" aria-live="polite">
+        {pending > 0 ? t('common.saving') : t('common.saved')}
+      </span>
     </span>
   )
 }
@@ -51,14 +54,15 @@ function TimerChip(): React.JSX.Element | null {
   const t = useData((s) => s.timer)
   const pageTurn = useData((s) => s.settings.pageTurn)
   const remaining = useCountdown(t.status === 'running' ? t.endsAt : null, t.remainingMs)
+  const i = useI18n()
   if (t.status !== 'running') return null
-  const label = t.mode === 'focus' ? 'Focus' : 'Break'
+  const label = i.t(t.mode === 'focus' ? 'status.timerFocus' : 'status.timerBreak')
   return (
     <button
       type="button"
       className="no-drag btn btn-sm tnum h-8 min-h-8 gap-2 px-2.5 font-sans"
       onClick={() => navigate('focus', pageTurn)}
-      aria-label={`${label} timer, ${formatCountdown(remaining)} left. Open Focus.`}
+      aria-label={i.t('status.timerAria', { mode: label, time: formatCountdown(remaining) })}
     >
       <span className="h-2 w-2 bg-current" aria-hidden="true" />
       {label} {formatCountdown(remaining)}
@@ -69,13 +73,14 @@ function TimerChip(): React.JSX.Element | null {
 export function StatusBar(): React.JSX.Element {
   const page = useUi((s) => s.page)
   const pageTurn = useData((s) => s.settings.pageTurn)
+  const { t } = useI18n()
   return (
     <header className="grid h-12 shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b-2 border-ink bg-paper px-4">
       <div className="flex items-center">
         <StatusTime />
       </div>
       <h1 className="text-base font-semibold tracking-wide" aria-live="polite">
-        {PAGE_TITLES[page]}
+        {t(`page.${page}`)}
       </h1>
       <div className="flex items-center justify-end gap-2">
         <TimerChip />
@@ -83,9 +88,9 @@ export function StatusBar(): React.JSX.Element {
         <button
           type="button"
           className="icon-btn h-11"
-          aria-label="Settings"
+          aria-label={t('page.settings')}
           aria-pressed={page === 'settings'}
-          title="Settings ( , )"
+          title={t('status.settingsTitle')}
           onClick={() => navigate('settings', pageTurn)}
         >
           <SettingsIcon />
@@ -97,21 +102,23 @@ export function StatusBar(): React.JSX.Element {
 
 /* ---------------- Tab bar ---------------- */
 
-const TABS: { page: Page; label: string; key: string; Icon: (p: { size?: number }) => React.JSX.Element }[] = [
-  { page: 'clock', label: 'Clock', key: '1', Icon: ClockIcon },
-  { page: 'tasks', label: 'Tasks', key: '2', Icon: TasksIcon },
-  { page: 'calendar', label: 'Calendar', key: '3', Icon: CalendarIcon },
-  { page: 'notes', label: 'Notes', key: '4', Icon: NotesIcon },
-  { page: 'focus', label: 'Focus', key: '5', Icon: FocusIcon }
+const TABS: { page: Exclude<Page, 'settings'>; key: string; Icon: (p: { size?: number }) => React.JSX.Element }[] = [
+  { page: 'clock', key: '1', Icon: ClockIcon },
+  { page: 'tasks', key: '2', Icon: TasksIcon },
+  { page: 'calendar', key: '3', Icon: CalendarIcon },
+  { page: 'notes', key: '4', Icon: NotesIcon },
+  { page: 'focus', key: '5', Icon: FocusIcon }
 ]
 
 export function TabBar(): React.JSX.Element {
   const page = useUi((s) => s.page)
   const pageTurn = useData((s) => s.settings.pageTurn)
+  const { t } = useI18n()
   return (
-    <nav aria-label="Pages" className="grid h-16 shrink-0 grid-cols-5 border-t-2 border-ink bg-paper">
-      {TABS.map(({ page: p, label, key, Icon }, i) => {
+    <nav aria-label={t('tabs.label')} className="grid h-16 shrink-0 grid-cols-5 border-t-2 border-ink bg-paper">
+      {TABS.map(({ page: p, key, Icon }, i) => {
         const active = page === p
+        const label = t(`page.${p}`)
         return (
           <button
             key={p}
@@ -166,6 +173,7 @@ export function PaperGrain(): React.JSX.Element | null {
 
 export function ToastHost(): React.JSX.Element {
   const toast = useUi((s) => s.toast)
+  const { t } = useI18n()
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-20 z-30 flex justify-center px-4" aria-live="polite">
       {toast && (
@@ -176,7 +184,7 @@ export function ToastHost(): React.JSX.Element {
           }`}
         >
           <span className="py-2">
-            {toast.kind === 'error' && <span className="mr-2 underline">Error:</span>}
+            {toast.kind === 'error' && <span className="mr-2 underline">{t('common.error')}</span>}
             {toast.message}
           </span>
           {toast.undo && (
@@ -188,12 +196,12 @@ export function ToastHost(): React.JSX.Element {
                 dismissToast(toast.id)
               }}
             >
-              Undo
+              {t('common.undo')}
             </button>
           )}
           <button
             type="button"
-            aria-label="Dismiss"
+            aria-label={t('common.dismiss')}
             className={`flex h-10 w-10 cursor-pointer items-center justify-center ${
               toast.kind === 'error' ? 'hover:bg-ink hover:text-paper' : 'hover:bg-paper hover:text-ink'
             }`}

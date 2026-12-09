@@ -1,10 +1,12 @@
 /* Runtime validation for data crossing the IPC boundary or coming from backup files. */
 
 import { isValidISODate, isValidTime } from './date'
+import { normalizeRRule } from './recurrence'
 import {
   SETTING_VALUES,
   type BackupData,
   type CalendarEvent,
+  type EditScope,
   type EventCreate,
   type EventUpdate,
   type FocusMode,
@@ -85,6 +87,8 @@ function date(v: unknown, what: string): string {
   return v
 }
 
+export const isoDate = date
+
 function timeOrNull(v: unknown): string | null {
   if (v === null) return null
   if (!isValidTime(v)) fail('time must be HH:MM or null')
@@ -143,31 +147,64 @@ export function task(v: unknown): Task {
 
 /* ---------- Events ---------- */
 
+function rruleOrNull(v: unknown): string | null {
+  if (v === null) return null
+  if (typeof v !== 'string' || v.length > 500) fail('rrule must be a string or null')
+  try {
+    return normalizeRRule(v)
+  } catch (e) {
+    fail(`rrule is invalid: ${e instanceof Error ? e.message : String(e)}`)
+  }
+}
+
+function location(v: unknown): string {
+  return text(v, 'location', MAX_TITLE).trim()
+}
+
+const EVENT_FIELDS = ['date', 'time', 'end_time', 'title', 'location', 'rrule'] as const
+
 export function eventCreate(v: unknown): EventCreate {
   const o = obj(v, 'event')
-  onlyKeys(o, ['date', 'time', 'title'], 'event')
+  onlyKeys(o, EVENT_FIELDS, 'event')
   const out: EventCreate = { date: date(o.date, 'date'), title: title(o.title) }
   if (o.time !== undefined) out.time = timeOrNull(o.time)
+  if (o.end_time !== undefined) out.end_time = timeOrNull(o.end_time)
+  if (o.location !== undefined) out.location = location(o.location)
+  if (o.rrule !== undefined) out.rrule = rruleOrNull(o.rrule)
   return out
 }
 
 export function eventUpdate(v: unknown): EventUpdate {
   const o = obj(v, 'event update')
-  onlyKeys(o, ['date', 'time', 'title'], 'event update')
+  onlyKeys(o, EVENT_FIELDS, 'event update')
   const out: EventUpdate = {}
   if (o.date !== undefined) out.date = date(o.date, 'date')
   if (o.time !== undefined) out.time = timeOrNull(o.time)
+  if (o.end_time !== undefined) out.end_time = timeOrNull(o.end_time)
   if (o.title !== undefined) out.title = title(o.title)
+  if (o.location !== undefined) out.location = location(o.location)
+  if (o.rrule !== undefined) out.rrule = rruleOrNull(o.rrule)
   return out
+}
+
+export function editScope(v: unknown): EditScope {
+  if (v !== 'this' && v !== 'following' && v !== 'all') fail('scope must be this, following or all')
+  return v
 }
 
 export function event(v: unknown): CalendarEvent {
   const o = obj(v, 'event')
+  const ex = o.exdates ?? []
   return {
     id: id(o.id),
     date: date(o.date, 'date'),
     time: timeOrNull(o.time ?? null),
+    end_time: timeOrNull(o.end_time ?? null),
     title: title(o.title),
+    location: location(o.location ?? ''),
+    rrule: rruleOrNull(o.rrule ?? null),
+    exdates: array(ex, (x) => date(x, 'exdate'), 'exdates', 5000),
+    uid: o.uid === null || o.uid === undefined ? null : text(o.uid, 'uid', 1000),
     created_at: isoTimestamp(o.created_at, 'created_at')
   }
 }
@@ -245,10 +282,10 @@ export function array<T>(v: unknown, item: (x: unknown) => T, what: string, max 
 export function backup(v: unknown): BackupData {
   const o = obj(v, 'backup')
   if (o.app !== 'paperboard') fail('This file is not a Paperboard backup')
-  if (o.version !== 1) fail('Unsupported backup version')
+  if (o.version !== 1 && o.version !== 2) fail('Unsupported backup version')
   return {
     app: 'paperboard',
-    version: 1,
+    version: 2,
     exported_at: typeof o.exported_at === 'string' ? o.exported_at : new Date().toISOString(),
     tasks: array(o.tasks, task, 'tasks'),
     events: array(o.events, event, 'events'),

@@ -10,7 +10,15 @@ import { FocusPage } from './pages/FocusPage'
 import { NotesPage } from './pages/NotesPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { TasksPage } from './pages/TasksPage'
-import { loadAll, refreshFocusToday, setFullscreenState, setTimerState, useData } from './store/data'
+import {
+  loadAll,
+  refreshFocusToday,
+  setFullscreenState,
+  setMiniOpen,
+  setSettingsState,
+  setTimerState,
+  useData
+} from './store/data'
 import { navigate, refresh, useUi } from './store/ui'
 
 function renderPage(page: Page): React.JSX.Element {
@@ -69,7 +77,9 @@ export function App(): React.JSX.Element | null {
       }),
       api.on('window:fullscreen', (on) => setFullscreenState(on)),
       api.on('app:navigate', (p) => navigate(p, useData.getState().settings.pageTurn)),
-      api.on('data:changed', () => void loadAll())
+      api.on('data:changed', () => void loadAll()),
+      api.on('settings:changed', (s) => setSettingsState(s)),
+      api.on('mini:open', (open) => setMiniOpen(open))
     ]
     return () => offs.forEach((off) => off())
   }, [])

@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import type { Page } from '@shared/types'
+import { api } from '../lib/api'
 import { timer, useData } from '../store/data'
 import { closeSettings, navigate, requestFocus, useUi } from '../store/ui'
 
@@ -42,6 +43,8 @@ export function useShortcuts(): void {
 
       if (mod || e.altKey) return
       if (isTyping(e.target)) return
+      // A modal dialog (event editor, repeat options) handles its own keys.
+      if (document.querySelector('dialog[open]')) return
 
       if (e.key in PAGE_KEYS) {
         e.preventDefault()
@@ -64,6 +67,11 @@ export function useShortcuts(): void {
           e.preventDefault()
           navigate('tasks', pageTurn)
           requestFocus('task-input')
+          return
+        case 'm':
+        case 'M':
+          e.preventDefault()
+          void api.mini.toggle()
           return
         case ' ':
           // Space on a focused button presses that button; don't also toggle the timer.

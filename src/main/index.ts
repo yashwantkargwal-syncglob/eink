@@ -4,11 +4,14 @@ import appIcon from '../../resources/icon.png?asset'
 import trayIcon from '../../resources/tray.png?asset'
 import type { Page } from '@shared/types'
 import { openDatabase, type OpenedDb } from './db'
-import { registerIpc, send } from './ipc'
+import { mt, setMainLanguage } from './i18n'
+import { broadcast, importIcsFile, registerIpc, send } from './ipc'
 import { buildAppMenu } from './menu'
+import { MiniWindow } from './mini'
 import { applyThemeSource } from './theme'
 import { FocusTimer } from './timer'
 import { AppTray } from './tray'
+import { Updater } from './updater'
 import { createMainWindow, syncTitleBarOverlay } from './window'
 
 const isDev = !app.isPackaged
@@ -24,6 +27,8 @@ let win: BrowserWindow | null = null
 let opened: OpenedDb | null = null
 let timer: FocusTimer | null = null
 let tray: AppTray | null = null
+let mini: MiniWindow | null = null
+let updater: Updater | null = null
 let quitting = false
 let trayHintShown = false
 
@@ -64,12 +69,14 @@ function createWindow(db: OpenedDb): BrowserWindow {
       w.hide()
       if (!isMac && !trayHintShown) {
         trayHintShown = true
-        notify('Paperboard is still running', 'The focus timer keeps running in the tray.')
+        notify(mt('notify.stillRunning'), mt('notify.stillRunningBody'))
       }
     }
   })
   w.on('closed', () => {
     if (win === w) win = null
+    // The mini clock belongs to the main window; it closes with it unless the app keeps running.
+    if (!quitting && !isMac && timer?.get().status !== 'running') mini?.close()
   })
   return w
 }
@@ -89,22 +96,66 @@ function start(): void {
   const db = opened
   const { repos } = db
 
-  applyThemeSource(repos.settings.getAll().theme)
+  const initial = repos.settings.getAll()
+  applyThemeSource(initial.theme)
+  setMainLanguage(initial.language)
   timer = new FocusTimer(repos)
   const t = timer
+
+  const m = new MiniWindow({
+    repos,
+    iconPath: appIcon,
+    onChange: (open) => {
+      broadcast('mini:open', open)
+      tray?.update()
+    }
+  })
+  mini = m
+
+  const u = new Updater((s) => broadcast('update:status', s))
+  updater = u
+
+  const rebuildMenu = (): void =>
+    buildAppMenu({
+      navigate,
+      toggleMini: () => m.toggle(),
+      importIcs: () => {
+        showWindow()
+        importIcsFile(repos, win)
+          .then((r) => {
+            if (r.canceled) return
+            broadcast('data:changed', null)
+            navigate('calendar')
+          })
+          .catch((err: unknown) =>
+            dialog.showErrorBox(mt('dialog.icsImportTitle'), String((err as Error).message ?? err))
+          )
+      },
+      isDev
+    })
 
   registerIpc({
     repos,
     timer: t,
     getWindow: () => win,
     userDataPath: app.getPath('userData'),
+    mini: m,
+    updates: u,
     onSettingsChanged: () => {
-      applyThemeSource(repos.settings.getAll().theme)
-      if (win) syncTitleBarOverlay(win)
+      const s = repos.settings.getAll()
+      applyThemeSource(s.theme)
+      for (const w of [win, m.window()]) if (w) syncTitleBarOverlay(w)
       t.settingsChanged()
+      u.setAuto(s.autoUpdate)
+      if (setMainLanguage(s.language)) {
+        rebuildMenu()
+        tray?.update()
+      }
     },
-    onRendererReady: () => {
-      if (win && !win.isDestroyed() && !win.isVisible()) win.show()
+    onRendererReady: (w) => {
+      if (w.isDestroyed() || w.isVisible()) return
+      if (w === m.window()) w.showInactive()
+      else w.show()
     }
   })
 
@@ -114,6 +165,8 @@ function start(): void {
     iconPath: trayIcon,
     showWindow,
     toggleTimer: () => t.toggle(),
+    toggleMini: () => m.toggle(),
+    isMiniOpen: () => m.isOpen(),
     quit: () => {
       quitting = true
       app.quit()
@@ -122,22 +175,19 @@ function start(): void {
   tray.update(t.get())
 
   t.on('state', (s) => {
-    send(win, 'timer:state', s)
+    broadcast('timer:state', s)
     tray?.update(s)
   })
   t.on('finished', (f) => {
-    send(win, 'timer:finished', f)
-    if (f.mode === 'focus') {
-      notify('Paperboard', 'Focus session done. Time for a break.', () => navigate('focus'))
-    } else {
-      notify('Paperboard', 'Break is over. Ready to focus?', () => navigate('focus'))
-    }
+    broadcast('timer:finished', f)
+    notify('Paperboard', mt(f.mode === 'focus' ? 'notify.focusDone' : 'notify.breakDone'), () => navigate('focus'))
   })
 
-  buildAppMenu(navigate, isDev)
+  rebuildMenu()
+  u.setAuto(initial.autoUpdate)
 
   nativeTheme.on('updated', () => {
-    if (win) syncTitleBarOverlay(win)
+    for (const w of [win, m.window()]) if (w) syncTitleBarOverlay(w)
   })
   powerMonitor.on('resume', () => t.resync())
 }
@@ -160,6 +210,7 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   app.on('will-quit', () => {
+    updater?.dispose()
     timer?.dispose()
     tray?.destroy()
     try {

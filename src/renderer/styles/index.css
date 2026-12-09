@@ -22,9 +22,10 @@
   --color-gray-2: var(--pb-gray-2);
   --color-gray-3: var(--pb-gray-3);
 
-  --font-serif: 'Literata', Georgia, 'Times New Roman', serif;
-  --font-sans: 'Inter', 'Segoe UI', system-ui, sans-serif;
-  --font-mono: 'IBM Plex Mono', Consolas, 'Courier New', monospace;
+  /* Latin fonts first; Devanagari (Hindi) and Tamil text falls through to the bundled Noto fonts. */
+  --font-serif: 'Literata', 'Noto Serif Devanagari', 'Noto Serif Tamil', Georgia, 'Times New Roman', serif;
+  --font-sans: 'Inter', 'Noto Sans Devanagari', 'Noto Sans Tamil', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', 'Noto Sans Devanagari', 'Noto Sans Tamil', Consolas, 'Courier New', monospace;
   --font-body: var(--pb-font);
 }
 
@@ -263,6 +264,55 @@ input[type='time']::-webkit-calendar-picker-indicator {
   .rule-ink {
     border-color: var(--pb-ink);
   }
+}
+
+/* Modal dialogs: flat paper sheet with an ink frame, page behind is dimmed with paper. */
+dialog.modal {
+  margin: auto;
+  padding: 0;
+  border: 2px solid var(--pb-ink);
+  background: var(--pb-paper);
+  color: var(--pb-ink);
+  max-height: calc(100vh - 4rem);
+  overflow: hidden;
+}
+dialog.modal::backdrop {
+  background: var(--pb-paper);
+  opacity: 0.75;
+}
+
+/* Native checkbox/radio inside dialogs: square, ink. */
+input[type='checkbox'].box,
+input[type='radio'].box {
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  border: 2px solid var(--pb-ink);
+  background: var(--pb-paper);
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 3px;
+  background-clip: content-box;
+}
+input[type='checkbox'].box:checked,
+input[type='radio'].box:checked {
+  background-color: var(--pb-ink);
+}
+
+/* Mini clock window: the whole window can be dragged. */
+:root[data-mini='true'] body {
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+/* Indic scripts have no capitals, and letter-spacing breaks their conjuncts. */
+:root:is([lang='hi'], [lang='ta']) .label-caps {
+  letter-spacing: 0;
+  font-size: 0.75rem;
+}
+:root:is([lang='hi'], [lang='ta']) .tracking-wide {
+  letter-spacing: 0;
 }
 
 /* Paper grain: fractal noise, desaturated, ~7% opacity. Purely decorative. */

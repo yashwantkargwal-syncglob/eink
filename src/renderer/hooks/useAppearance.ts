@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import type { ResolvedTheme, Settings } from '@shared/types'
+import { localeOf } from '../i18n'
 
 function systemDark(): boolean {
   return window.matchMedia('(prefers-color-scheme: dark)').matches
 }
 
-/** Applies theme, typeface and text size to <html>. Returns the resolved theme. */
+/** Applies theme, typeface, text size and language to <html>. Returns the resolved theme. */
 export function useAppearance(settings: Settings): ResolvedTheme {
   const [dark, setDark] = useState(systemDark)
 
@@ -23,7 +24,8 @@ export function useAppearance(settings: Settings): ResolvedTheme {
     root.dataset.theme = resolved
     root.dataset.font = settings.typeface
     root.dataset.size = settings.textSize
-  }, [resolved, settings.typeface, settings.textSize])
+    root.lang = localeOf(settings.language)
+  }, [resolved, settings.typeface, settings.textSize, settings.language])
 
   return resolved
 }

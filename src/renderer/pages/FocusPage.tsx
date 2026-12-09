@@ -2,19 +2,13 @@ import { formatCountdown } from '@shared/date'
 import type { FocusMode } from '@shared/types'
 import { Segmented } from '../components/Controls'
 import { useCountdown } from '../hooks/useNow'
+import { useI18n } from '../i18n'
 import { timer as timerActions, useData } from '../store/data'
 
-const MODES = [
-  { value: 'focus', label: 'Focus' },
-  { value: 'short', label: 'Short break' },
-  { value: 'long', label: 'Long break' }
-] as const satisfies readonly { value: FocusMode; label: string }[]
-
-const MODE_NOTE: Record<FocusMode, string> = {
-  focus: 'Time to focus',
-  short: 'Short break',
-  long: 'Long break'
-}
+const MODE_NOTE = { focus: 'focus.noteFocus', short: 'focus.short', long: 'focus.long' } as const satisfies Record<
+  FocusMode,
+  string
+>
 
 const TICKS = 60
 const RING_SIZE = 'clamp(200px, calc(100vh - 420px), 300px)'
@@ -61,34 +55,45 @@ export function FocusPage(): React.JSX.Element {
   const remaining = useCountdown(t.status === 'running' ? t.endsAt : null, t.remainingMs)
   const fraction = t.durationMs > 0 ? 1 - remaining / t.durationMs : 0
   const running = t.status === 'running'
-  const primaryLabel = running ? 'Pause' : t.status === 'paused' ? 'Resume' : 'Start'
+  const i = useI18n()
+  const modes = [
+    { value: 'focus', label: i.t('focus.focus') },
+    { value: 'short', label: i.t('focus.short') },
+    { value: 'long', label: i.t('focus.long') }
+  ] as const satisfies readonly { value: FocusMode; label: string }[]
+  const primaryLabel = i.t(running ? 'focus.pause' : t.status === 'paused' ? 'focus.resume' : 'focus.start')
   // After the 4th focus session the long break shows a full row of squares.
   const filledCount = t.mode === 'long' ? 4 : t.cycleCount % 4
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col items-center gap-4 px-10 py-6" data-testid="focus-page">
-      <Segmented label="Timer mode" value={t.mode} options={MODES} onChange={(m) => void timerActions.setMode(m)} />
+      <Segmented
+        label={i.t('focus.modeLabel')}
+        value={t.mode}
+        options={modes}
+        onChange={(m) => void timerActions.setMode(m)}
+      />
 
       <Ring fraction={fraction}>
-        <span className="label-caps">{MODE_NOTE[t.mode]}</span>
+        <span className="label-caps">{i.t(MODE_NOTE[t.mode])}</span>
         <span
           className="tnum mt-1 leading-none font-semibold tracking-tight"
           style={{ fontSize: 'clamp(2.75rem, calc((100vh - 420px) / 4.4), 4.25rem)' }}
           role="timer"
           aria-live="off"
-          aria-label={`${formatCountdown(remaining)} remaining`}
+          aria-label={i.t('focus.remaining', { time: formatCountdown(remaining) })}
         >
           {formatCountdown(remaining)}
         </span>
         <span className="mt-2 font-sans text-sm text-gray-3">
-          {t.status === 'paused' ? 'Paused' : running ? 'Running' : 'Ready'}
+          {i.t(t.status === 'paused' ? 'focus.paused' : running ? 'focus.running' : 'focus.ready')}
         </span>
       </Ring>
 
       <div className="flex gap-3">
         <button
           type="button"
-          className="btn btn-primary w-36 text-base"
+          className="btn btn-primary min-w-36 text-base"
           onClick={() => void timerActions.toggle()}
           aria-keyshortcuts="Space"
         >
@@ -96,27 +101,26 @@ export function FocusPage(): React.JSX.Element {
         </button>
         <button
           type="button"
-          className="btn w-28"
+          className="btn min-w-28"
           onClick={() => void timerActions.reset()}
           disabled={t.status === 'idle'}
         >
-          Reset
+          {i.t('focus.reset')}
         </button>
-        <button type="button" className="btn w-28" onClick={() => void timerActions.skip()}>
-          Skip
+        <button type="button" className="btn min-w-28" onClick={() => void timerActions.skip()}>
+          {i.t('focus.skip')}
         </button>
       </div>
 
       <div className="flex flex-col items-center gap-2">
-        <div className="flex gap-2" role="img" aria-label={`${filledCount} of 4 focus sessions in this cycle`}>
+        <div className="flex gap-2" role="img" aria-label={i.t('focus.cycleAria', { count: filledCount })}>
           {[0, 1, 2, 3].map((i) => (
             <span key={i} className={`h-5 w-5 border-2 border-ink ${i < filledCount ? 'bg-ink' : 'bg-paper'}`} />
           ))}
         </div>
-        <p className="font-sans text-sm text-gray-3">Long break after 4 focus sessions · {focusToday} done today</p>
+        <p className="font-sans text-sm text-gray-3">{i.t('focus.info', { count: focusToday })}</p>
         <p className="font-sans text-xs text-gray-2">
-          Focus {focusMinutes} min · Short break {shortMinutes} min · Long break {shortMinutes * 3} min · Space to start
-          or pause
+          {i.t('focus.lengths', { focus: focusMinutes, short: shortMinutes, long: shortMinutes * 3 })}
         </p>
       </div>
     </div>

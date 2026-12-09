@@ -108,3 +108,27 @@ export const CheckIcon = (p: IconProps): React.JSX.Element => (
     <path d="M5 12.5l4.5 4.5L19 7.5" />
   </Svg>
 )
+
+export const RepeatIcon = (p: IconProps): React.JSX.Element => (
+  <Svg {...p}>
+    <path d="M4 11V8h14" />
+    <path d="M15 5l3 3-3 3" />
+    <path d="M20 13v3H6" />
+    <path d="M9 19l-3-3 3-3" />
+  </Svg>
+)
+
+export const PinIcon = (p: IconProps): React.JSX.Element => (
+  <Svg {...p}>
+    <path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z" />
+    <circle cx="12" cy="10" r="2.2" />
+  </Svg>
+)
+
+export const UploadIcon = (p: IconProps): React.JSX.Element => (
+  <Svg {...p}>
+    <path d="M12 16V4" />
+    <path d="M7 9l5-5 5 5" />
+    <path d="M4 15v5h16v-5" />
+  </Svg>
+)

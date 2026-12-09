@@ -1,19 +1,23 @@
 import { Menu, nativeImage, Tray } from 'electron'
 import { formatCountdown } from '@shared/date'
 import type { TimerState } from '@shared/types'
+import { mainTranslator, mt } from './i18n'
 
 export interface TrayDeps {
   iconPath: string
   showWindow: () => void
   toggleTimer: () => void
+  toggleMini: () => void
+  isMiniOpen: () => boolean
   quit: () => void
 }
 
-const MODE_LABEL = { focus: 'Focus', short: 'Short break', long: 'Long break' } as const
+const MODE_KEY = { focus: 'focus.focus', short: 'focus.short', long: 'focus.long' } as const
 
 export class AppTray {
   private tray: Tray
   private lastKey = ''
+  private lastState: TimerState | null = null
 
   constructor(private readonly deps: TrayDeps) {
     let image = nativeImage.createFromPath(deps.iconPath)
@@ -28,30 +32,41 @@ export class AppTray {
     this.tray.on('click', () => deps.showWindow())
   }
 
-  /** Rebuilds the menu only when the label actually changes. */
-  update(state: TimerState): void {
+  /** Rebuilds the menu only when a label actually changes (timer state, mini clock or language). */
+  update(state: TimerState | null = this.lastState): void {
+    if (!state) return
+    this.lastState = state
     const running = state.status === 'running'
-    const label = running ? 'Pause focus' : state.status === 'paused' ? 'Resume focus' : 'Start focus'
-    const key = `${label}|${state.mode}`
+    const label = mt(running ? 'tray.pause' : state.status === 'paused' ? 'tray.resume' : 'tray.start')
+    const miniOpen = this.deps.isMiniOpen()
+    const key = `${mainTranslator().locale}|${label}|${miniOpen}`
     if (key !== this.lastKey) {
       this.lastKey = key
       this.tray.setContextMenu(
         Menu.buildFromTemplate([
-          { label: 'Show window', click: () => this.deps.showWindow() },
+          { label: mt('tray.show'), click: () => this.deps.showWindow() },
           { type: 'separator' },
           { label, click: () => this.deps.toggleTimer() },
+          { label: mt('tray.mini'), type: 'checkbox', checked: miniOpen, click: () => this.deps.toggleMini() },
           { type: 'separator' },
-          { label: 'Quit Paperboard', click: () => this.deps.quit() }
+          { label: mt('tray.quit'), click: () => this.deps.quit() }
         ])
       )
     }
+    const mode = mt(MODE_KEY[state.mode])
     const tip =
       state.status === 'idle'
         ? 'Paperboard'
-        : `Paperboard · ${MODE_LABEL[state.mode]} ${running ? 'running' : 'paused'}${
+        : `Paperboard · ${
             running && state.endsAt
-              ? ` · ends ${new Date(state.endsAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-              : ` · ${formatCountdown(state.remainingMs)} left`
+              ? mt('tray.tipRunning', {
+                  mode,
+                  time: new Date(state.endsAt).toLocaleTimeString(mainTranslator().tag, {
+                    hour: '2-digit',
+                    minute: '2-digit'
+                  })
+                })
+              : mt('tray.tipPaused', { mode, time: formatCountdown(state.remainingMs) })
           }`
     this.tray.setToolTip(tip)
   }

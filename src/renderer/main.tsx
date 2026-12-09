@@ -1,24 +1,15 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 
-// Fonts are bundled locally so the app works offline.
-import '@fontsource/literata/400.css'
-import '@fontsource/literata/400-italic.css'
-import '@fontsource/literata/600.css'
-import '@fontsource/literata/700.css'
-import '@fontsource/inter/400.css'
-import '@fontsource/inter/500.css'
-import '@fontsource/inter/600.css'
-import '@fontsource/inter/700.css'
-import '@fontsource/ibm-plex-mono/400.css'
-import '@fontsource/ibm-plex-mono/500.css'
-import '@fontsource/ibm-plex-mono/600.css'
+// Fonts are bundled locally (woff2 only) so the app works offline.
+import './styles/fonts.css'
 import './styles/index.css'
 
 import { App } from './App'
+import { MiniApp } from './MiniApp'
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>
-)
+// The mini clock window loads the same page with #mini.
+const isMini = window.location.hash === '#mini'
+if (isMini) document.documentElement.dataset.mini = 'true'
+
+createRoot(document.getElementById('root')!).render(<StrictMode>{isMini ? <MiniApp /> : <App />}</StrictMode>)

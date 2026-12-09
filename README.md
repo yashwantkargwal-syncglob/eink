@@ -10,6 +10,19 @@ so the app works fully offline.
 
 Built with Electron (electron-vite), React, TypeScript, Tailwind CSS v4 and better-sqlite3.
 
+Also included:
+
+- **Repeating events, like Google Calendar.** Daily, weekly on a day, monthly on the 2nd Tuesday /
+  last Friday / day 15, yearly, every weekday, or a custom rule (every N days/weeks/months/years,
+  chosen weekdays, ends never / on a date / after N times). Editing or deleting one occurrence asks
+  _This event / This and following events / All events_. Events also have an end time and a location.
+- **Calendar files (.ics).** Import from Google Calendar, Outlook or Apple Calendar (recurring events,
+  exceptions, time zones and cancelled occurrences are handled; importing the same file again updates
+  instead of duplicating). Export all events as one .ics file.
+- **Languages:** English, हिन्दी (Hindi) and தமிழ் (Tamil), with a hand-written i18n layer (no library).
+- **Mini clock:** a small always-on-top window with the time, the focus timer and the next event (`M`).
+- **Auto-update** from GitHub Releases in the installed app, and GitHub Actions for CI and releases.
+
 ## Requirements
 
 - Node.js 22 or newer (`node -v`)
@@ -31,18 +44,18 @@ instead of picking another port.
 
 ## Scripts
 
-| Command | What it does |
-| --- | --- |
-| `npm run dev` | Run the app in development (Vite on port 5176). |
-| `npm start` | Run the production build without packaging. |
-| `npm run build` | Typecheck, build, and create an installer for the current OS in `release/<version>/`. |
-| `npm run build:win` / `build:mac` / `build:linux` | Installer for one platform (NSIS / dmg / AppImage). |
-| `npm run build:dir` | Unpacked app only (fast, good for checking a build). |
-| `npm test` | Unit tests (Vitest): date helpers, task sorting, validation, timer, DB repositories on in-memory SQLite. |
-| `npm run test:e2e` | Builds, then runs the Playwright Electron smoke test. |
-| `npm run lint` / `npm run format` | ESLint / Prettier. |
-| `npm run typecheck` | TypeScript strict check of main, preload, renderer and tests. |
-| `npm run icons` | Regenerates the grayscale app and tray icons. |
+| Command                                           | What it does                                                                                             |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `npm run dev`                                     | Run the app in development (Vite on port 5176).                                                          |
+| `npm start`                                       | Run the production build without packaging.                                                              |
+| `npm run build`                                   | Typecheck, build, and create an installer for the current OS in `release/<version>/`.                    |
+| `npm run build:win` / `build:mac` / `build:linux` | Installer for one platform (NSIS / dmg / AppImage).                                                      |
+| `npm run build:dir`                               | Unpacked app only (fast, good for checking a build).                                                     |
+| `npm test`                                        | Unit tests (Vitest): date helpers, task sorting, validation, timer, DB repositories on in-memory SQLite. |
+| `npm run test:e2e`                                | Builds, then runs the Playwright Electron smoke test.                                                    |
+| `npm run lint` / `npm run format`                 | ESLint / Prettier.                                                                                       |
+| `npm run typecheck`                               | TypeScript strict check of main, preload, renderer and tests.                                            |
+| `npm run icons`                                   | Regenerates the grayscale app and tray icons.                                                            |
 
 Build installers for a platform on that platform (dmg on macOS, AppImage on Linux). On Windows the
 installer is `release/1.0.0/Paperboard-Setup-1.0.0.exe`.
@@ -51,11 +64,11 @@ installer is `release/1.0.0/Paperboard-Setup-1.0.0.exe`.
 
 The database is `paperboard.db` in Electron's `userData` folder:
 
-| OS | Path |
-| --- | --- |
-| Windows | `%APPDATA%\Paperboard\paperboard.db` |
-| macOS | `~/Library/Application Support/Paperboard/paperboard.db` |
-| Linux | `~/.config/Paperboard/paperboard.db` |
+| OS      | Path                                                     |
+| ------- | -------------------------------------------------------- |
+| Windows | `%APPDATA%\Paperboard\paperboard.db`                     |
+| macOS   | `~/Library/Application Support/Paperboard/paperboard.db` |
+| Linux   | `~/.config/Paperboard/paperboard.db`                     |
 
 In development the folder name comes from `productName` as well. **Settings → Data → Open data folder**
 opens it. You can also point the app at another folder with the `PAPERBOARD_USER_DATA` environment
@@ -70,16 +83,87 @@ Schema changes go through the versioned migrations in `src/main/db/migrations.ts
 
 ## Keyboard shortcuts
 
-| Key | Action |
-| --- | --- |
-| `1` – `5` | Clock, Tasks, Calendar, Notes, Focus |
-| `,` | Open settings |
-| `Esc` | Close settings |
-| `N` | New task (opens Tasks and focuses the input) |
-| `Space` | Start / pause the timer (on Focus) |
-| `Ctrl/Cmd + F` | Search tasks |
+| Key            | Action                                       |
+| -------------- | -------------------------------------------- |
+| `1` – `5`      | Clock, Tasks, Calendar, Notes, Focus         |
+| `,`            | Open settings                                |
+| `Esc`          | Close settings or a dialog                   |
+| `N`            | New task (opens Tasks and focuses the input) |
+| `M`            | Open / close the mini clock                  |
+| `Space`        | Start / pause the timer (on Focus)           |
+| `Ctrl/Cmd + F` | Search tasks                                 |
 
 Shortcuts are ignored while you type in a text field (except `Ctrl/Cmd + F`).
+
+## Languages (i18n)
+
+The app has its own small translation layer in [src/shared/i18n.ts](src/shared/i18n.ts), used by
+both the main process (tray, menu, dialogs, notifications) and the UI.
+
+- Messages live in flat JSON files: [en.json](src/shared/locales/en.json),
+  [hi.json](src/shared/locales/hi.json) and [ta.json](src/shared/locales/ta.json). Keys are
+  dotted (`tasks.clearCompleted`), placeholders look like `{count}`.
+- Plurals use `key.one` / `key.other` and `Intl.PluralRules`. Month and weekday names, dates and
+  times come from `Intl.DateTimeFormat`, so they are correct in every language without being in
+  the JSON files.
+- Settings → Language: System (follows the computer), English, हिन्दी, தமிழ். It switches instantly.
+- Hindi and Tamil text uses the bundled Noto Serif/Sans Devanagari and Tamil fonts.
+
+**Adding a language:** copy `en.json` to `xx.json`, translate the values, then add `'xx'` to the
+`Locale` type and `SETTING_VALUES.language` in `src/shared/types.ts`, and to `LOCALES`,
+`LOCALE_TAGS` and `LANGUAGE_NAMES` in `src/shared/i18n.ts`. A unit test fails if a file is missing
+a key or a `{placeholder}`.
+
+## Repeating events and .ics
+
+Repeat rules are stored as standard iCalendar `RRULE` strings (for example
+`FREQ=MONTHLY;BYDAY=2TU`) plus a list of removed dates, so they round-trip through .ics files.
+Occurrences are computed on the fly for the visible month ([src/shared/recurrence.ts](src/shared/recurrence.ts)).
+Supported: `FREQ` (daily, weekly, monthly, yearly), `INTERVAL`, `COUNT`, `UNTIL`, `BYDAY` (with
+1st–5th / last), `BYMONTHDAY`, `BYMONTH`, `BYSETPOS`. Hourly/minutely rules from other calendars are
+skipped and counted in the import summary.
+
+Import: Calendar page (upload icon), Settings → Calendar files, or File → Import calendar. Export:
+Settings → Calendar files.
+
+## Updates and releases
+
+The installed app checks GitHub Releases for a newer version on start and every 6 hours (Settings →
+Updates; it can be turned off). Development runs, tests and the unpacked build never update.
+
+To publish a release: push the project to GitHub, then push a tag:
+
+```bash
+npm version minor        # bumps package.json and creates tag v1.1.0
+git push --follow-tags
+```
+
+`.github/workflows/release.yml` builds the Windows, macOS and Linux installers and attaches them to
+a GitHub Release, which installed copies then download. `.github/workflows/ci.yml` runs lint,
+typecheck, unit tests and the Electron e2e test on every push and pull request.
+
+macOS auto-update needs a signed app, so it is switched off there until you add signing.
+
+## Installer size
+
+|                               | Before | After  |
+| ----------------------------- | ------ | ------ |
+| Windows installer (NSIS, x64) | 130 MB | 108 MB |
+| Installed size                | 378 MB | 293 MB |
+
+What was removed, all in [electron-builder.yml](electron-builder.yml):
+
+- **Chromium languages:** only `en-US`, `hi` and `ta` are shipped (`electronLanguages`), not 55.
+- **DirectX shader compiler** (`dxcompiler.dll`, `dxil.dll`, ~25 MB): only used by WebGPU, removed by
+  [scripts/after-pack.cjs](scripts/after-pack.cjs).
+- **Other platforms' SQLite binaries:** better-sqlite3 ships 8 prebuilt binaries; each installer keeps one.
+- **Fonts:** only `.woff2` files and only the Latin, Devanagari and Tamil subsets.
+- **Bundled code:** the renderer and main process are minified, and electron-updater is bundled into
+  the main script instead of being shipped with its dependencies.
+- `compression: maximum` for the installer.
+
+Most of what is left (~85%) is Electron itself (Chromium + Node). Going much smaller means leaving
+Electron, for example for Tauri, which uses the system web view and produces ~10 MB installers.
 
 ## Project layout
 
@@ -90,16 +174,26 @@ src/
     ipc.ts       ipcMain.handle for every channel; every input is validated here
     timer.ts     Focus timer (end-timestamp based, persisted, survives reloads)
     window.ts    Frameless window, title bar overlay, saved size/position
-    tray.ts      Tray icon: Show window, Start/Pause focus, Quit
+    tray.ts      Tray icon: Show window, Start/Pause focus, Mini clock, Quit
     menu.ts      Application menu (Edit roles make copy/paste work)
+    mini.ts      Always-on-top mini clock window
+    updater.ts   Auto-update through electron-updater
+    i18n.ts      Language for tray, menus, dialogs and notifications
   preload/       contextBridge: typed window.api (no Node in the renderer)
   renderer/      React UI
     pages/       Clock, Tasks, Calendar, Notes, Focus, Settings
-    components/  Shell (title/status/tab bar, flash overlay, toast), controls, analog clock
+    components/  Shell (title/status/tab bar, flash overlay, toast), controls, analog clock,
+                 dialogs (event editor, custom repeat, "this / following / all")
+    MiniApp.tsx  The mini clock window (same page, loaded with #mini)
+    i18n.ts      useI18n() hook
     hooks/       Ticking time, shortcuts, theme
     store/       zustand stores and actions
     styles/      Tailwind v4 theme tokens and e-paper rules
   shared/        Types, IPC contract, date and task helpers, validation (used by all sides)
+    locales/     en.json, hi.json, ta.json
+    i18n.ts      Translator, plurals, Intl date formatting, repeat-rule descriptions
+    recurrence.ts  RRULE parsing and expansion, Google-style presets, series splitting
+    ics.ts       .ics import and export
 tests/           Vitest unit tests
 e2e/             Playwright Electron smoke test
 ```
@@ -165,7 +259,10 @@ If the app shows "could not open its database" or an error mentioning `NODE_MODU
 
 - Installers are not code-signed or notarized. Windows SmartScreen and macOS Gatekeeper will warn
   on first launch.
-- Events are single, one-off entries (no recurring events, no end time).
+- No sync with Google Calendar or other calendars: .ics files are imported and exported by hand.
+- Timed events are stored in local time without a time zone. Events imported from other zones are
+  converted to your zone at import time.
+- The quote of the day is in English in every language.
 - The date and time inputs use the system's native pickers, whose pop-ups follow the OS style.
 - Closing the window quits the app on Windows and Linux, unless the focus timer is running; then it
   keeps running in the tray. On macOS the app stays in the dock, as usual.

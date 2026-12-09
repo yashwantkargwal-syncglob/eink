@@ -55,6 +55,20 @@ export const migrations: Migration[] = [
         );
       `)
     }
+  },
+  {
+    version: 2,
+    name: 'repeating events, end time, location, iCalendar UID',
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE events ADD COLUMN end_time TEXT NULL;
+        ALTER TABLE events ADD COLUMN location TEXT NOT NULL DEFAULT '';
+        ALTER TABLE events ADD COLUMN rrule TEXT NULL;
+        ALTER TABLE events ADD COLUMN exdates TEXT NOT NULL DEFAULT '[]';
+        ALTER TABLE events ADD COLUMN uid TEXT NULL;
+        CREATE UNIQUE INDEX idx_events_uid ON events(uid) WHERE uid IS NOT NULL;
+      `)
+    }
   }
 ]
 

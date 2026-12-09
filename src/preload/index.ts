@@ -10,7 +10,10 @@ const EVENTS: readonly IpcEventName[] = [
   'timer:finished',
   'window:fullscreen',
   'app:navigate',
-  'data:changed'
+  'data:changed',
+  'settings:changed',
+  'mini:open',
+  'update:status'
 ]
 
 const api: PaperboardApi = {
@@ -27,8 +30,12 @@ const api: PaperboardApi = {
     list: () => invoke('events:list'),
     create: (input) => invoke('events:create', input),
     update: (id, patch) => invoke('events:update', id, patch),
+    updateOccurrence: (id, date, scope, patch) => invoke('events:updateOccurrence', id, date, scope, patch),
     remove: (id) => invoke('events:remove', id),
-    restore: (events) => invoke('events:restore', events)
+    removeOccurrence: (id, date, scope) => invoke('events:removeOccurrence', id, date, scope),
+    restore: (events) => invoke('events:restore', events),
+    importIcs: () => invoke('events:importIcs'),
+    exportIcs: () => invoke('events:exportIcs')
   },
   notes: {
     list: () => invoke('notes:list'),
@@ -60,6 +67,16 @@ const api: PaperboardApi = {
   window: {
     setFullScreen: (on) => invoke('window:setFullScreen', on),
     isFullScreen: () => invoke('window:isFullScreen')
+  },
+  mini: {
+    toggle: () => invoke('mini:toggle'),
+    isOpen: () => invoke('mini:isOpen'),
+    close: () => invoke('mini:close')
+  },
+  update: {
+    status: () => invoke('update:status'),
+    check: () => invoke('update:check'),
+    install: () => invoke('update:install')
   },
   app: {
     ready: () => invoke('app:ready'),

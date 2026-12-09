@@ -20,7 +20,8 @@ const PAGES = [
 test.beforeAll(async () => {
   userData = mkdtempSync(join(tmpdir(), 'paperboard-e2e-'))
   app = await electron.launch({
-    args: [join(__dirname, '..', 'out', 'main', 'index.js')],
+    // --lang keeps the "System" language English on any test machine.
+    args: [join(__dirname, '..', 'out', 'main', 'index.js'), '--lang=en-US'],
     env: { ...process.env, PAPERBOARD_USER_DATA: userData, NODE_ENV: 'production' }
   })
   page = await app.firstWindow()
@@ -124,4 +125,63 @@ test('the added task survived the reload (stored in SQLite)', async () => {
   await page.keyboard.press('2')
   await expectOnlyPage('tasks')
   await expect(page.getByTestId('task-row').filter({ hasText: 'Water the ferns' })).toHaveCount(1)
+})
+
+test('a weekly event repeats, and one occurrence can be deleted on its own', async () => {
+  await page.keyboard.press('3')
+  await expectOnlyPage('calendar')
+  // Pick the 8th of the shown month and create a weekly event from the full editor.
+  const cells = page.getByRole('gridcell')
+  const eighth = cells.filter({ hasText: /^8$/ }).first()
+  await eighth.click()
+  await page.getByRole('button', { name: 'More options' }).click()
+  const dialog = page.getByTestId('event-dialog')
+  await expect(dialog).toBeVisible()
+  await dialog.getByLabel('Title').fill('Piano lesson')
+  const repeat = dialog.getByLabel('Repeat')
+  const weeklyValue = await repeat.locator('option', { hasText: /^Weekly on / }).getAttribute('value')
+  await repeat.selectOption(weeklyValue!)
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByTestId('event-row').filter({ hasText: 'Piano lesson' })).toHaveCount(1)
+
+  // The 15th (one week later) has the same event.
+  await cells.filter({ hasText: /^15$/ }).first().click()
+  const row = page.getByTestId('event-row').filter({ hasText: 'Piano lesson' })
+  await expect(row).toHaveCount(1)
+  await expect(row).toContainText('Weekly on')
+
+  // Delete only this occurrence.
+  await page.getByRole('button', { name: 'Delete event: Piano lesson' }).click()
+  const scope = page.getByTestId('scope-dialog')
+  await scope.getByLabel('This event').check()
+  await scope.getByRole('button', { name: 'Delete' }).click()
+  await expect(page.getByTestId('event-row').filter({ hasText: 'Piano lesson' })).toHaveCount(0)
+  await cells.filter({ hasText: /^22$/ }).first().click()
+  await expect(page.getByTestId('event-row').filter({ hasText: 'Piano lesson' })).toHaveCount(1)
+})
+
+test('switching the language translates the app instantly', async () => {
+  await page.keyboard.press(',')
+  await expectOnlyPage('settings')
+  await page.getByRole('group', { name: 'Language' }).getByRole('button', { name: 'हिन्दी' }).click()
+  await expect(page.locator('html')).toHaveAttribute('lang', 'hi')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('सेटिंग्स')
+  await page.getByRole('group', { name: 'भाषा' }).getByRole('button', { name: 'தமிழ்' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('அமைப்புகள்')
+  await page.getByRole('group', { name: 'மொழி' }).getByRole('button', { name: 'English' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings')
+})
+
+test('M opens and closes the always-on-top mini clock', async () => {
+  await blur()
+  const opened = app.waitForEvent('window')
+  await page.keyboard.press('m')
+  const mini = await opened
+  await mini.waitForSelector('[aria-label="Mini clock"]')
+  expect(await mini.evaluate(() => location.hash)).toBe('#mini')
+  const onTop = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.isAlwaysOnTop()))
+  expect(onTop).toBe(true)
+  await page.keyboard.press('m')
+  await expect.poll(() => app.windows().length).toBe(1)
 })

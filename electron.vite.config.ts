@@ -35,10 +35,16 @@ function productionCsp(): Plugin {
 
 export default defineConfig({
   main: {
-    resolve: { alias }
+    resolve: { alias },
+    build: {
+      minify: true,
+      // Bundle the updater into main instead of shipping it and its dependencies in node_modules.
+      externalizeDeps: { exclude: ['electron-updater'] }
+    }
   },
   preload: {
-    resolve: { alias }
+    resolve: { alias },
+    build: { minify: true }
   },
   renderer: {
     root: resolve(__dirname, 'src/renderer'),
@@ -49,6 +55,7 @@ export default defineConfig({
       strictPort: true
     },
     build: {
+      minify: true,
       rollupOptions: {
         input: resolve(__dirname, 'src/renderer/index.html')
       }

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { Priority } from '@shared/types'
+import { useI18n } from '../i18n'
 import { CheckIcon } from './Icons'
 
 /* ---------------- Segmented control ---------------- */
@@ -76,7 +77,7 @@ export function Checkbox({ checked, onChange, label }: CheckboxProps): React.JSX
 
 /* ---------------- Priority bars ---------------- */
 
-const PRIORITY_NAME: Record<Priority, string> = { 1: 'Low', 2: 'Medium', 3: 'High' }
+const PRIORITY_KEY = { 1: 'priority.low', 2: 'priority.medium', 3: 'priority.high' } as const
 
 interface PriorityBarsProps {
   priority: Priority
@@ -85,6 +86,8 @@ interface PriorityBarsProps {
 }
 
 export function PriorityBars({ priority, onCycle }: PriorityBarsProps): React.JSX.Element {
+  const { t } = useI18n()
+  const name = t(PRIORITY_KEY[priority])
   const bars = (
     <span className="flex items-end gap-[3px]" aria-hidden="true">
       {[1, 2, 3].map((n) => (
@@ -94,9 +97,9 @@ export function PriorityBars({ priority, onCycle }: PriorityBarsProps): React.JS
   )
   if (!onCycle) {
     return (
-      <span className="flex h-11 w-11 items-center justify-center" title={`${PRIORITY_NAME[priority]} priority`}>
+      <span className="flex h-11 w-11 items-center justify-center" title={t('priority.aria', { name })}>
         {bars}
-        <span className="sr-only">{PRIORITY_NAME[priority]} priority</span>
+        <span className="sr-only">{t('priority.aria', { name })}</span>
       </span>
     )
   }
@@ -105,8 +108,8 @@ export function PriorityBars({ priority, onCycle }: PriorityBarsProps): React.JS
       type="button"
       onClick={onCycle}
       className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center hover:bg-gray-1"
-      aria-label={`${PRIORITY_NAME[priority]} priority. Click to change.`}
-      title={`${PRIORITY_NAME[priority]} priority`}
+      aria-label={t('priority.cycleAria', { name })}
+      title={t('priority.aria', { name })}
     >
       {bars}
     </button>

@@ -129,10 +129,11 @@ export function createMainWindow(repos: Repos, iconPath: string): BrowserWindow 
 
 /** Keeps the Windows/Linux caption buttons in the current paper colour. */
 export function syncTitleBarOverlay(win: BrowserWindow): void {
-  if (process.platform === 'darwin' || win.isDestroyed()) return
+  if (win.isDestroyed()) return
+  win.setBackgroundColor(nativeTheme.shouldUseDarkColors ? PALETTE.night.paper : PALETTE.paper.paper)
+  if (process.platform === 'darwin') return
   try {
     win.setTitleBarOverlay(titleBarOverlayFor(nativeTheme.shouldUseDarkColors))
-    win.setBackgroundColor(nativeTheme.shouldUseDarkColors ? PALETTE.night.paper : PALETTE.paper.paper)
   } catch {
     /* overlay not supported on this platform/window manager */
   }

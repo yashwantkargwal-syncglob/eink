@@ -3,7 +3,9 @@ import { startOfDayIso } from '@shared/date'
 import {
   DEFAULT_SETTINGS,
   type CalendarEvent,
+  type EditScope,
   type EventCreate,
+  type EventUpdate,
   type FocusMode,
   type Note,
   type NoteUpdate,
@@ -13,6 +15,7 @@ import {
   type TaskUpdate,
   type TimerState
 } from '@shared/types'
+import { getI18n } from '../i18n'
 import { api, call } from '../lib/api'
 import { showToast } from './ui'
 
@@ -25,6 +28,7 @@ interface DataState {
   focusToday: number
   timer: TimerState
   fullscreen: boolean
+  miniOpen: boolean
 }
 
 const IDLE_TIMER: TimerState = {
@@ -45,7 +49,8 @@ export const useData = create<DataState>(() => ({
   notes: [],
   focusToday: 0,
   timer: IDLE_TIMER,
-  fullscreen: false
+  fullscreen: false,
+  miniOpen: false
 }))
 
 const set = useData.setState
@@ -61,15 +66,16 @@ export async function loadAll(): Promise<void> {
       api.events.list(),
       api.notes.list(),
       api.timer.get(),
-      api.window.isFullScreen()
+      api.window.isFullScreen(),
+      api.mini.isOpen()
     ])
   )
   if (!res) {
     set({ ready: true })
     return
   }
-  const [settings, tasks, events, notes, timer, fullscreen] = res
-  set({ settings, tasks, events, notes, timer, fullscreen, ready: true })
+  const [settings, tasks, events, notes, timer, fullscreen, miniOpen] = res
+  set({ settings, tasks, events, notes, timer, fullscreen, miniOpen, ready: true })
   await refreshFocusToday()
 }
 
@@ -112,7 +118,7 @@ export const tasks = {
     const removed = await call(() => api.tasks.remove(task.id), { save: true })
     if (removed === undefined) return
     set((s) => ({ tasks: s.tasks.filter((t) => t.id !== task.id) }))
-    showToast(`Deleted “${truncate(task.title)}”`, { undo: () => void tasks.restore([task]) })
+    showToast(getI18n().t('toast.deleted', { title: truncate(task.title) }), { undo: () => void tasks.restore([task]) })
   },
   async restore(list: Task[]): Promise<void> {
     const restored = await call(() => api.tasks.restore(list), { save: true })
@@ -124,7 +130,7 @@ export const tasks = {
     const removed = await call(() => api.tasks.clearCompleted(), { save: true })
     if (!removed || removed.length === 0) return
     set((s) => ({ tasks: s.tasks.filter((t) => !t.done) }))
-    showToast(`Cleared ${removed.length} completed ${removed.length === 1 ? 'task' : 'tasks'}`, {
+    showToast(getI18n().tn('toast.cleared', removed.length), {
       undo: () => void tasks.restore(removed)
     })
   }
@@ -138,17 +144,41 @@ export const events = {
     if (e) set((s) => ({ events: [...s.events, e] }))
     return e
   },
-  async remove(ev: CalendarEvent): Promise<void> {
-    const removed = await call(() => api.events.remove(ev.id), { save: true })
-    if (removed === undefined) return
-    set((s) => ({ events: s.events.filter((e) => e.id !== ev.id) }))
-    showToast(`Deleted “${truncate(ev.title)}”`, { undo: () => void events.restore([ev]) })
+  /** Edits a non-repeating event, or one occurrence / the following / all occurrences of a repeating one. */
+  async updateOccurrence(id: number, date: string, scope: EditScope, patch: EventUpdate): Promise<boolean> {
+    const list = await call(() => api.events.updateOccurrence(id, date, scope, patch), { save: true })
+    if (list) set({ events: list })
+    return !!list
+  },
+  async removeOccurrence(ev: CalendarEvent, date: string, scope: EditScope): Promise<void> {
+    const res = await call(() => api.events.removeOccurrence(ev.id, date, scope), { save: true })
+    if (!res) return
+    set({ events: res.events })
+    const { before } = res
+    if (!before) return
+    const { t } = getI18n()
+    const title = truncate(ev.title)
+    const message = ev.rrule
+      ? t('toast.occurrenceDeleted', { title, scope: t(`scope.${scope}`).toLowerCase() })
+      : t('toast.deleted', { title })
+    showToast(message, { undo: () => void events.restore([before]) })
   },
   async restore(list: CalendarEvent[]): Promise<void> {
     const restored = await call(() => api.events.restore(list), { save: true })
     if (!restored) return
     const ids = new Set(restored.map((e) => e.id))
     set((s) => ({ events: [...s.events.filter((e) => !ids.has(e.id)), ...restored] }))
+  },
+  async importIcs(): Promise<void> {
+    const res = await call(() => api.events.importIcs(), { save: true })
+    if (!res || res.canceled) return
+    const list = await call(() => api.events.list())
+    if (list) set({ events: list })
+    showToast(getI18n().t('toast.icsImported', { added: res.added, updated: res.updated, skipped: res.skipped }))
+  },
+  async exportIcs(): Promise<void> {
+    const res = await call(() => api.events.exportIcs())
+    if (res && !res.canceled && res.path) showToast(getI18n().t('toast.icsExported', { path: res.path }))
   }
 }
 
@@ -172,7 +202,10 @@ export const notes = {
     const removed = await call(() => api.notes.remove(note.id), { save: true })
     if (removed === undefined) return false
     set((s) => ({ notes: s.notes.filter((n) => n.id !== note.id) }))
-    showToast(`Deleted “${truncate(note.title || 'Untitled')}”`, { undo: () => void notes.restore([note]) })
+    const { t } = getI18n()
+    showToast(t('toast.deleted', { title: truncate(note.title || t('common.untitled')) }), {
+      undo: () => void notes.restore([note])
+    })
     return true
   },
   async restore(list: Note[]): Promise<void> {
@@ -202,6 +235,15 @@ export function setTimerState(t: TimerState): void {
 
 export function setFullscreenState(on: boolean): void {
   set({ fullscreen: on })
+}
+
+export function setMiniOpen(on: boolean): void {
+  set({ miniOpen: on })
+}
+
+/** Settings changed in another window (or by an import / reset in main). */
+export function setSettingsState(settings: Settings): void {
+  set({ settings })
 }
 
 function truncate(s: string, n = 32): string {

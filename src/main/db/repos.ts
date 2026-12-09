@@ -4,7 +4,9 @@ import {
   type BackupCounts,
   type BackupData,
   type CalendarEvent,
+  type EditScope,
   type EventCreate,
+  type EventRemoveResult,
   type EventUpdate,
   type FocusMode,
   type FocusSession,
@@ -18,6 +20,9 @@ import {
   type TaskCreate,
   type TaskUpdate
 } from '@shared/types'
+import { addDays, diffDays } from '@shared/date'
+import type { ParsedIcsEvent } from '@shared/ics'
+import { occurrenceDates, ruleContinuingFrom, ruleEndingBefore, tryParseRRule } from '@shared/recurrence'
 import { settingsPatch } from '@shared/validate'
 
 type Db = Database.Database
@@ -49,6 +54,51 @@ const toTask = (r: TaskRow): Task => ({
   created_at: r.created_at,
   updated_at: r.updated_at
 })
+
+interface EventRow {
+  id: number
+  date: string
+  time: string | null
+  end_time: string | null
+  title: string
+  location: string
+  rrule: string | null
+  exdates: string
+  uid: string | null
+  created_at: string
+}
+
+function parseExdates(s: string): string[] {
+  try {
+    const v: unknown = JSON.parse(s)
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+const toEvent = (r: EventRow): CalendarEvent => ({
+  id: r.id,
+  date: r.date,
+  time: r.time,
+  end_time: r.end_time,
+  title: r.title,
+  location: r.location ?? '',
+  rrule: r.rrule,
+  exdates: parseExdates(r.exdates),
+  uid: r.uid,
+  created_at: r.created_at
+})
+
+/** An all-day event has no end time, and an end time must be after the start. */
+function cleanEvent<T extends Omit<CalendarEvent, 'id'>>(e: T): T {
+  const endOk = e.time !== null && e.end_time !== null && e.end_time > e.time
+  return { ...e, end_time: endOk ? e.end_time : null, exdates: e.rrule ? e.exdates : [] }
+}
+
+function addExdate(list: readonly string[], date: string): string[] {
+  return [...new Set([...list, date])].sort()
+}
 
 const toFocus = (r: FocusRow): FocusSession => ({
   id: r.id,
@@ -123,47 +173,183 @@ export function createRepos(db: Db, clock: Clock = () => new Date()) {
   }
 
   /* ---------------- events ---------------- */
+  const EVENT_COLS = 'id, date, time, end_time, title, location, rrule, exdates, uid, created_at'
   const evStmts = {
-    list: db.prepare<[], CalendarEvent>('SELECT * FROM events ORDER BY date, time IS NOT NULL, time, id'),
-    get: db.prepare<[number], CalendarEvent>('SELECT * FROM events WHERE id = ?'),
-    insert: db.prepare('INSERT INTO events (date, time, title, created_at) VALUES (@date, @time, @title, @ts)'),
+    list: db.prepare<[], EventRow>(`SELECT ${EVENT_COLS} FROM events ORDER BY date, time IS NOT NULL, time, id`),
+    get: db.prepare<[number], EventRow>(`SELECT ${EVENT_COLS} FROM events WHERE id = ?`),
+    byUid: db.prepare<[string], EventRow>(`SELECT ${EVENT_COLS} FROM events WHERE uid = ?`),
+    insert: db.prepare(
+      'INSERT INTO events (date, time, end_time, title, location, rrule, exdates, uid, created_at) VALUES (@date, @time, @end_time, @title, @location, @rrule, @exdates, @uid, @created_at)'
+    ),
     insertWithId: db.prepare(
-      'INSERT OR REPLACE INTO events (id, date, time, title, created_at) VALUES (@id, @date, @time, @title, @created_at)'
+      `INSERT OR REPLACE INTO events (${EVENT_COLS}) VALUES (@id, @date, @time, @end_time, @title, @location, @rrule, @exdates, @uid, @created_at)`
     ),
     del: db.prepare('DELETE FROM events WHERE id = ?')
   }
 
+  const writeEvent = (e: CalendarEvent): void => {
+    evStmts.insertWithId.run({ ...e, exdates: JSON.stringify(e.exdates) })
+  }
+
+  const insertEvent = (e: Omit<CalendarEvent, 'id'> & { id?: number }): CalendarEvent => {
+    const { id: _id, ...row } = e
+    const info = evStmts.insert.run({ ...row, exdates: JSON.stringify(row.exdates) })
+    return events.get(Number(info.lastInsertRowid))!
+  }
+
+  /** True if a repeating event still produces at least one occurrence. */
+  const hasOccurrences = (e: CalendarEvent): boolean => {
+    const rule = tryParseRRule(e.rrule)
+    if (!rule) return true
+    if (rule.count === undefined && rule.until === undefined) return true
+    return occurrenceDates(e.date, rule, e.date, rule.until ?? '9999-12-31', e.exdates).length > 0
+  }
+
   const events = {
     list(): CalendarEvent[] {
-      return evStmts.list.all()
+      return evStmts.list.all().map(toEvent)
     },
     get(id: number): CalendarEvent | null {
-      return evStmts.get.get(id) ?? null
+      const r = evStmts.get.get(id)
+      return r ? toEvent(r) : null
     },
-    create(input: EventCreate): CalendarEvent {
-      const info = evStmts.insert.run({
-        date: input.date,
-        time: input.time ?? null,
-        title: input.title,
-        ts: now()
-      })
-      return events.get(Number(info.lastInsertRowid))!
+    create(input: EventCreate, uid: string | null = null): CalendarEvent {
+      return insertEvent(
+        cleanEvent({
+          date: input.date,
+          time: input.time ?? null,
+          end_time: input.time ? (input.end_time ?? null) : null,
+          title: input.title,
+          location: input.location ?? '',
+          rrule: input.rrule ?? null,
+          exdates: [],
+          uid,
+          created_at: now()
+        })
+      )
     },
     update(id: number, patch: EventUpdate): CalendarEvent {
       const cur = events.get(id)
       if (!cur) throw new Error(`Event ${id} not found`)
-      const next = { ...cur, ...patch }
-      evStmts.insertWithId.run(next)
+      const next = cleanEvent({ ...cur, ...patch })
+      writeEvent(next)
       return next
     },
+
+    /**
+     * Edits one occurrence of an event, like Google Calendar:
+     * "this" detaches a single occurrence, "following" splits the series, "all" changes the whole series.
+     * Returns the full event list afterwards.
+     */
+    updateOccurrence: db.transaction(
+      (id: number, occ: string, scope: EditScope, patch: EventUpdate): CalendarEvent[] => {
+        const cur = events.get(id)
+        if (!cur) throw new Error(`Event ${id} not found`)
+
+        if (!cur.rrule) {
+          writeEvent(cleanEvent({ ...cur, ...patch }))
+          return events.list()
+        }
+
+        if (scope === 'all' || (scope === 'following' && occ === cur.date)) {
+          // Moving one occurrence of the series moves the whole series by the same number of days.
+          const date = patch.date && patch.date !== occ ? addDays(cur.date, diffDays(occ, patch.date)) : cur.date
+          writeEvent(cleanEvent({ ...cur, ...patch, date }))
+          return events.list()
+        }
+
+        if (scope === 'this') {
+          writeEvent({ ...cur, exdates: addExdate(cur.exdates, occ) })
+          const { rrule: _ignored, ...single } = patch
+          insertEvent(
+            cleanEvent({
+              ...cur,
+              ...single,
+              date: patch.date ?? occ,
+              rrule: null,
+              exdates: [],
+              uid: null,
+              created_at: now()
+            })
+          )
+          if (!hasOccurrences({ ...cur, exdates: addExdate(cur.exdates, occ) })) evStmts.del.run(cur.id)
+          return events.list()
+        }
+
+        // "following": end the old series the day before, start a new series from this occurrence.
+        const ending = ruleEndingBefore(cur.date, cur.rrule, occ)
+        const continuing = patch.rrule !== undefined ? patch.rrule : ruleContinuingFrom(cur.date, cur.rrule, occ)
+        if (ending === null) evStmts.del.run(cur.id)
+        else writeEvent({ ...cur, rrule: ending, exdates: cur.exdates.filter((d) => d < occ) })
+        const startDate = patch.date ?? occ
+        insertEvent(
+          cleanEvent({
+            ...cur,
+            ...patch,
+            date: startDate,
+            rrule: continuing,
+            exdates: startDate === occ ? cur.exdates.filter((d) => d >= occ) : [],
+            uid: null,
+            created_at: now()
+          })
+        )
+        return events.list()
+      }
+    ),
+
     remove(id: number): CalendarEvent | null {
       const cur = events.get(id)
       if (cur) evStmts.del.run(id)
       return cur
     },
+
+    /** Deletes one occurrence, this and following, or the whole series. `before` is kept for Undo. */
+    removeOccurrence: db.transaction((id: number, occ: string, scope: EditScope): EventRemoveResult => {
+      const cur = events.get(id)
+      if (!cur) return { before: null, events: events.list() }
+      if (!cur.rrule || scope === 'all' || (scope === 'following' && occ === cur.date)) {
+        evStmts.del.run(id)
+      } else if (scope === 'this') {
+        const next = { ...cur, exdates: addExdate(cur.exdates, occ) }
+        if (hasOccurrences(next)) writeEvent(next)
+        else evStmts.del.run(id)
+      } else {
+        const ending = ruleEndingBefore(cur.date, cur.rrule, occ)
+        if (ending === null) evStmts.del.run(id)
+        else writeEvent({ ...cur, rrule: ending, exdates: cur.exdates.filter((d) => d < occ) })
+      }
+      return { before: cur, events: events.list() }
+    }),
+
     restore: db.transaction((list: CalendarEvent[]): CalendarEvent[] => {
-      for (const e of list) evStmts.insertWithId.run(e)
+      for (const e of list) writeEvent(e)
       return list.map((e) => events.get(e.id)!)
+    }),
+
+    /** Adds or updates events read from an .ics file. Events with a known UID are updated, not duplicated. */
+    importMany: db.transaction((list: ParsedIcsEvent[]): { added: number; updated: number } => {
+      let added = 0
+      let updated = 0
+      for (const p of list) {
+        const fields = {
+          date: p.date,
+          time: p.time,
+          end_time: p.time ? p.end_time : null,
+          title: p.title,
+          location: p.location,
+          rrule: p.rrule,
+          exdates: p.exdates
+        }
+        const existing = p.uid ? evStmts.byUid.get(p.uid) : undefined
+        if (existing) {
+          writeEvent({ ...toEvent(existing), ...fields })
+          updated++
+        } else {
+          insertEvent({ ...fields, uid: p.uid, created_at: now() })
+          added++
+        }
+      }
+      return { added, updated }
     })
   }
 
@@ -281,7 +467,7 @@ export function createRepos(db: Db, clock: Clock = () => new Date()) {
     exportAll(): BackupData {
       return {
         app: 'paperboard',
-        version: 1,
+        version: 2,
         exported_at: now(),
         tasks: tasks.list(),
         events: events.list(),
@@ -302,7 +488,7 @@ export function createRepos(db: Db, clock: Clock = () => new Date()) {
     importAll: db.transaction((b: BackupData): BackupCounts => {
       data.clear(false)
       for (const t of b.tasks) insertTaskRow(t)
-      for (const e of b.events) evStmts.insertWithId.run(e)
+      for (const e of b.events) writeEvent(e)
       for (const n of b.notes) noteStmts.insertWithId.run(n)
       for (const s of b.focus_sessions) focusStmts.insertWithId.run({ ...s, completed: s.completed ? 1 : 0 })
       settings.set(b.settings)
