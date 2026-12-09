@@ -20,6 +20,9 @@ const isMac = process.platform === 'darwin'
 // Tests (and power users) can point the app at a separate data folder.
 const customUserData = process.env['PAPERBOARD_USER_DATA']
 if (customUserData) app.setPath('userData', customUserData)
+// `npm run dev` gets its own data folder, so it can run next to the installed app (the
+// single-instance lock is per data folder) and test data never mixes with real data.
+else if (isDev) app.setPath('userData', join(app.getPath('appData'), 'Paperboard Dev'))
 
 app.setAppUserModelId('com.paperboard.app')
 

@@ -70,7 +70,8 @@ The database is `paperboard.db` in Electron's `userData` folder:
 | macOS   | `~/Library/Application Support/Paperboard/paperboard.db` |
 | Linux   | `~/.config/Paperboard/paperboard.db`                     |
 
-In development the folder name comes from `productName` as well. **Settings → Data → Open data folder**
+`npm run dev` uses a separate folder, `Paperboard Dev` (for example `%APPDATA%\Paperboard Dev`), so it can
+run next to the installed app and test data never mixes with your real data. **Settings → Data → Open data folder**
 opens it. You can also point the app at another folder with the `PAPERBOARD_USER_DATA` environment
 variable (the tests do this so they never touch your real data).
 
