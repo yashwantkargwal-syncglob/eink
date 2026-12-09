@@ -69,6 +69,27 @@ export const migrations: Migration[] = [
         CREATE UNIQUE INDEX idx_events_uid ON events(uid) WHERE uid IS NOT NULL;
       `)
     }
+  },
+  {
+    version: 3,
+    name: 'linked calendars (one-way iCal subscriptions)',
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE subscriptions (
+          id INTEGER PRIMARY KEY,
+          name TEXT NOT NULL,
+          url TEXT NOT NULL UNIQUE,
+          last_sync TEXT NULL,
+          last_error TEXT NULL,
+          created_at TEXT NOT NULL
+        );
+        ALTER TABLE events ADD COLUMN subscription_id INTEGER NULL;
+        CREATE INDEX idx_events_subscription ON events(subscription_id);
+        -- A UID is unique per source: the same Google event may exist once as an import and once linked.
+        DROP INDEX idx_events_uid;
+        CREATE UNIQUE INDEX idx_events_uid ON events(IFNULL(subscription_id, 0), uid) WHERE uid IS NOT NULL;
+      `)
+    }
   }
 ]
 

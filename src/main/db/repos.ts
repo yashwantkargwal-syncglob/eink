@@ -16,6 +16,8 @@ import {
   type NoteUpdate,
   type Priority,
   type Settings,
+  type Subscription,
+  type SubscriptionCreate,
   type Task,
   type TaskCreate,
   type TaskUpdate
@@ -65,7 +67,26 @@ interface EventRow {
   rrule: string | null
   exdates: string
   uid: string | null
+  subscription_id: number | null
   created_at: string
+}
+
+interface SubscriptionRow {
+  id: number
+  name: string
+  url: string
+  last_sync: string | null
+  last_error: string | null
+  event_count: number
+  created_at: string
+}
+
+/** Thrown when something tries to change an event that comes from a linked calendar. */
+export class ReadOnlyEventError extends Error {
+  constructor() {
+    super('This event comes from a linked calendar and is read-only.')
+    this.name = 'ReadOnlyEventError'
+  }
 }
 
 function parseExdates(s: string): string[] {
@@ -87,6 +108,7 @@ const toEvent = (r: EventRow): CalendarEvent => ({
   rrule: r.rrule,
   exdates: parseExdates(r.exdates),
   uid: r.uid,
+  subscription_id: r.subscription_id ?? null,
   created_at: r.created_at
 })
 
@@ -173,16 +195,17 @@ export function createRepos(db: Db, clock: Clock = () => new Date()) {
   }
 
   /* ---------------- events ---------------- */
-  const EVENT_COLS = 'id, date, time, end_time, title, location, rrule, exdates, uid, created_at'
+  const EVENT_COLS = 'id, date, time, end_time, title, location, rrule, exdates, uid, subscription_id, created_at'
   const evStmts = {
     list: db.prepare<[], EventRow>(`SELECT ${EVENT_COLS} FROM events ORDER BY date, time IS NOT NULL, time, id`),
     get: db.prepare<[number], EventRow>(`SELECT ${EVENT_COLS} FROM events WHERE id = ?`),
-    byUid: db.prepare<[string], EventRow>(`SELECT ${EVENT_COLS} FROM events WHERE uid = ?`),
+    byUid: db.prepare<[string], EventRow>(`SELECT ${EVENT_COLS} FROM events WHERE uid = ? AND subscription_id IS NULL`),
+    bySubscription: db.prepare<[number], EventRow>(`SELECT ${EVENT_COLS} FROM events WHERE subscription_id = ?`),
     insert: db.prepare(
-      'INSERT INTO events (date, time, end_time, title, location, rrule, exdates, uid, created_at) VALUES (@date, @time, @end_time, @title, @location, @rrule, @exdates, @uid, @created_at)'
+      'INSERT INTO events (date, time, end_time, title, location, rrule, exdates, uid, subscription_id, created_at) VALUES (@date, @time, @end_time, @title, @location, @rrule, @exdates, @uid, @subscription_id, @created_at)'
     ),
     insertWithId: db.prepare(
-      `INSERT OR REPLACE INTO events (${EVENT_COLS}) VALUES (@id, @date, @time, @end_time, @title, @location, @rrule, @exdates, @uid, @created_at)`
+      `INSERT OR REPLACE INTO events (${EVENT_COLS}) VALUES (@id, @date, @time, @end_time, @title, @location, @rrule, @exdates, @uid, @subscription_id, @created_at)`
     ),
     del: db.prepare('DELETE FROM events WHERE id = ?')
   }
@@ -205,9 +228,21 @@ export function createRepos(db: Db, clock: Clock = () => new Date()) {
     return occurrenceDates(e.date, rule, e.date, rule.until ?? '9999-12-31', e.exdates).length > 0
   }
 
+  /** The event, if it exists and is the user's own (not from a linked calendar). */
+  const ownEvent = (id: number): CalendarEvent | null => {
+    const cur = events.get(id)
+    if (cur && cur.subscription_id !== null) throw new ReadOnlyEventError()
+    return cur
+  }
+
   const events = {
+    /** All events, including the ones from linked calendars. */
     list(): CalendarEvent[] {
       return evStmts.list.all().map(toEvent)
+    },
+    /** Only the user's own events (for backups and .ics export). */
+    ownList(): CalendarEvent[] {
+      return events.list().filter((e) => e.subscription_id === null)
     },
     get(id: number): CalendarEvent | null {
       const r = evStmts.get.get(id)
@@ -224,12 +259,13 @@ export function createRepos(db: Db, clock: Clock = () => new Date()) {
           rrule: input.rrule ?? null,
           exdates: [],
           uid,
+          subscription_id: null,
           created_at: now()
         })
       )
     },
     update(id: number, patch: EventUpdate): CalendarEvent {
-      const cur = events.get(id)
+      const cur = ownEvent(id)
       if (!cur) throw new Error(`Event ${id} not found`)
       const next = cleanEvent({ ...cur, ...patch })
       writeEvent(next)
@@ -243,7 +279,7 @@ export function createRepos(db: Db, clock: Clock = () => new Date()) {
      */
     updateOccurrence: db.transaction(
       (id: number, occ: string, scope: EditScope, patch: EventUpdate): CalendarEvent[] => {
-        const cur = events.get(id)
+        const cur = ownEvent(id)
         if (!cur) throw new Error(`Event ${id} not found`)
 
         if (!cur.rrule) {
@@ -298,14 +334,14 @@ export function createRepos(db: Db, clock: Clock = () => new Date()) {
     ),
 
     remove(id: number): CalendarEvent | null {
-      const cur = events.get(id)
+      const cur = ownEvent(id)
       if (cur) evStmts.del.run(id)
       return cur
     },
 
     /** Deletes one occurrence, this and following, or the whole series. `before` is kept for Undo. */
     removeOccurrence: db.transaction((id: number, occ: string, scope: EditScope): EventRemoveResult => {
-      const cur = events.get(id)
+      const cur = ownEvent(id)
       if (!cur) return { before: null, events: events.list() }
       if (!cur.rrule || scope === 'all' || (scope === 'following' && occ === cur.date)) {
         evStmts.del.run(id)
@@ -322,7 +358,10 @@ export function createRepos(db: Db, clock: Clock = () => new Date()) {
     }),
 
     restore: db.transaction((list: CalendarEvent[]): CalendarEvent[] => {
-      for (const e of list) writeEvent(e)
+      for (const e of list) {
+        ownEvent(e.id) // never overwrite a linked calendar's event
+        writeEvent({ ...e, subscription_id: null })
+      }
       return list.map((e) => events.get(e.id)!)
     }),
 
@@ -345,12 +384,107 @@ export function createRepos(db: Db, clock: Clock = () => new Date()) {
           writeEvent({ ...toEvent(existing), ...fields })
           updated++
         } else {
-          insertEvent({ ...fields, uid: p.uid, created_at: now() })
+          insertEvent({ ...fields, uid: p.uid, subscription_id: null, created_at: now() })
           added++
         }
       }
       return { added, updated }
     })
+  }
+
+  /* ---------------- linked calendars ---------------- */
+  const subStmts = {
+    list: db.prepare<[], SubscriptionRow>(
+      'SELECT s.*, (SELECT COUNT(*) FROM events e WHERE e.subscription_id = s.id) AS event_count FROM subscriptions s ORDER BY s.id'
+    ),
+    get: db.prepare<[number], SubscriptionRow>(
+      'SELECT s.*, (SELECT COUNT(*) FROM events e WHERE e.subscription_id = s.id) AS event_count FROM subscriptions s WHERE s.id = ?'
+    ),
+    byUrl: db.prepare<[string], { id: number }>('SELECT id FROM subscriptions WHERE url = ?'),
+    insert: db.prepare('INSERT INTO subscriptions (name, url, created_at) VALUES (?, ?, ?)'),
+    synced: db.prepare('UPDATE subscriptions SET last_sync = ?, last_error = NULL WHERE id = ?'),
+    failed: db.prepare('UPDATE subscriptions SET last_error = ? WHERE id = ?'),
+    del: db.prepare('DELETE FROM subscriptions WHERE id = ?'),
+    delEvents: db.prepare('DELETE FROM events WHERE subscription_id = ?')
+  }
+
+  const subscriptions = {
+    list(): Subscription[] {
+      return subStmts.list.all()
+    },
+    get(id: number): Subscription | null {
+      return subStmts.get.get(id) ?? null
+    },
+    hasUrl(url: string): boolean {
+      return subStmts.byUrl.get(url) !== undefined
+    },
+    add(input: SubscriptionCreate): Subscription {
+      const info = subStmts.insert.run(input.name, input.url, now())
+      return subscriptions.get(Number(info.lastInsertRowid))!
+    },
+    remove: db.transaction((id: number): void => {
+      subStmts.delEvents.run(id)
+      subStmts.del.run(id)
+    }),
+    markFailed(id: number, message: string): void {
+      subStmts.failed.run(message.slice(0, 500), id)
+    },
+
+    /**
+     * Makes the linked calendar's events match a fresh download: events are matched by UID and
+     * updated in place (so their ids stay stable), new ones are added and missing ones removed.
+     */
+    replaceEvents: db.transaction(
+      (id: number, list: ParsedIcsEvent[]): { added: number; updated: number; removed: number } => {
+        const existing = new Map<string, CalendarEvent>()
+        for (const r of evStmts.bySubscription.all(id)) {
+          const e = toEvent(r)
+          if (e.uid) existing.set(e.uid, e)
+          else evStmts.del.run(e.id) // without a UID an event can't be matched; it is re-added below
+        }
+        // Last one wins if a file repeats a UID.
+        const incoming = new Map<string, ParsedIcsEvent>()
+        const noUid: ParsedIcsEvent[] = []
+        for (const p of list) {
+          if (p.uid) incoming.set(p.uid, p)
+          else noUid.push(p)
+        }
+        let added = 0
+        let updated = 0
+        const ts = now()
+        const fields = (p: ParsedIcsEvent) =>
+          cleanEvent({
+            date: p.date,
+            time: p.time,
+            end_time: p.time ? p.end_time : null,
+            title: p.title,
+            location: p.location,
+            rrule: p.rrule,
+            exdates: p.exdates,
+            uid: p.uid,
+            subscription_id: id,
+            created_at: ts
+          })
+        for (const [uid, p] of incoming) {
+          const cur = existing.get(uid)
+          if (cur) {
+            writeEvent({ ...fields(p), id: cur.id, created_at: cur.created_at })
+            existing.delete(uid)
+            updated++
+          } else {
+            insertEvent(fields(p))
+            added++
+          }
+        }
+        for (const p of noUid) {
+          insertEvent(fields(p))
+          added++
+        }
+        for (const gone of existing.values()) evStmts.del.run(gone.id)
+        subStmts.synced.run(ts, id)
+        return { added, updated, removed: existing.size }
+      }
+    )
   }
 
   /* ---------------- notes ---------------- */
@@ -467,18 +601,21 @@ export function createRepos(db: Db, clock: Clock = () => new Date()) {
     exportAll(): BackupData {
       return {
         app: 'paperboard',
-        version: 2,
+        version: 3,
         exported_at: now(),
         tasks: tasks.list(),
-        events: events.list(),
+        events: events.ownList(),
         notes: notes.list(),
         focus_sessions: focus.all(),
-        settings: settings.getAll()
+        settings: settings.getAll(),
+        subscriptions: subscriptions.list().map(({ name, url }) => ({ name, url }))
       }
     },
     /** Deletes all user data. Keeps internal keys such as window position unless `everything` is set. */
     clear: db.transaction((everything = false): void => {
-      db.exec('DELETE FROM tasks; DELETE FROM events; DELETE FROM notes; DELETE FROM focus_sessions;')
+      db.exec(
+        'DELETE FROM tasks; DELETE FROM events; DELETE FROM notes; DELETE FROM focus_sessions; DELETE FROM subscriptions;'
+      )
       if (everything) setStmts.delAll.run()
       else {
         const keys = Object.keys(DEFAULT_SETTINGS)
@@ -488,7 +625,8 @@ export function createRepos(db: Db, clock: Clock = () => new Date()) {
     importAll: db.transaction((b: BackupData): BackupCounts => {
       data.clear(false)
       for (const t of b.tasks) insertTaskRow(t)
-      for (const e of b.events) writeEvent(e)
+      for (const e of b.events) writeEvent({ ...e, subscription_id: null })
+      for (const sub of b.subscriptions) if (!subscriptions.hasUrl(sub.url)) subscriptions.add(sub)
       for (const n of b.notes) noteStmts.insertWithId.run(n)
       for (const s of b.focus_sessions) focusStmts.insertWithId.run({ ...s, completed: s.completed ? 1 : 0 })
       settings.set(b.settings)
@@ -509,7 +647,7 @@ export function createRepos(db: Db, clock: Clock = () => new Date()) {
     }
   }
 
-  return { tasks, events, notes, focus, settings, data }
+  return { tasks, events, subscriptions, notes, focus, settings, data }
 }
 
 export type Repos = ReturnType<typeof createRepos>

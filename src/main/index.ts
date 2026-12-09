@@ -8,6 +8,7 @@ import { mt, setMainLanguage } from './i18n'
 import { broadcast, importIcsFile, registerIpc, send } from './ipc'
 import { buildAppMenu } from './menu'
 import { MiniWindow } from './mini'
+import { CalendarSync, fetchCalendar } from './subscriptions'
 import { applyThemeSource } from './theme'
 import { FocusTimer } from './timer'
 import { AppTray } from './tray'
@@ -32,6 +33,7 @@ let timer: FocusTimer | null = null
 let tray: AppTray | null = null
 let mini: MiniWindow | null = null
 let updater: Updater | null = null
+let calendarSync: CalendarSync | null = null
 let quitting = false
 let trayHintShown = false
 
@@ -118,6 +120,10 @@ function start(): void {
   const u = new Updater((s) => broadcast('update:status', s))
   updater = u
 
+  // Linked calendars: after each sync every window reloads its data.
+  const cs = new CalendarSync(repos, fetchCalendar, () => broadcast('data:changed', null))
+  calendarSync = cs
+
   const rebuildMenu = (): void =>
     buildAppMenu({
       navigate,
@@ -144,6 +150,7 @@ function start(): void {
     userDataPath: app.getPath('userData'),
     mini: m,
     updates: u,
+    sync: cs,
     onSettingsChanged: () => {
       const s = repos.settings.getAll()
       applyThemeSource(s.theme)
@@ -192,7 +199,11 @@ function start(): void {
   nativeTheme.on('updated', () => {
     for (const w of [win, m.window()]) if (w) syncTitleBarOverlay(w)
   })
-  powerMonitor.on('resume', () => t.resync())
+  cs.start()
+  powerMonitor.on('resume', () => {
+    t.resync()
+    void cs.syncAll()
+  })
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -214,6 +225,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('will-quit', () => {
     updater?.dispose()
+    calendarSync?.dispose()
     timer?.dispose()
     tray?.destroy()
     try {

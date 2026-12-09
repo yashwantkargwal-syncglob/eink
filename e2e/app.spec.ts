@@ -185,3 +185,73 @@ test('M opens and closes the always-on-top mini clock', async () => {
   await page.keyboard.press('m')
   await expect.poll(() => app.windows().length).toBe(1)
 })
+
+test('links a Google Calendar address and shows its events read-only', async () => {
+  const today = await page.evaluate(() => {
+    const d = new Date()
+    return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`
+  })
+  const file = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'BEGIN:VEVENT',
+    'UID:g1@google.com',
+    `DTSTART;VALUE=DATE:${today}`,
+    'SUMMARY:Google all-hands',
+    'END:VEVENT',
+    'BEGIN:VEVENT',
+    'UID:g2@google.com',
+    `DTSTART;VALUE=DATE:${today}`,
+    'RRULE:FREQ=WEEKLY',
+    'SUMMARY:Google weekly review',
+    'END:VEVENT',
+    'END:VCALENDAR'
+  ].join('\r\n')
+  // Serve a fake calendar so the test needs no internet: main's net.fetch goes through this handler.
+  await app.evaluate(({ protocol }, body) => {
+    protocol.handle('https', (req) =>
+      req.url.startsWith('https://calendar.test/')
+        ? new Response(body, { headers: { 'content-type': 'text/calendar' } })
+        : new Response('not found', { status: 404 })
+    )
+  }, file)
+
+  try {
+    await page.keyboard.press(',')
+    await expectOnlyPage('settings')
+    const url = page.getByLabel('Secret address in iCal format')
+    await url.fill('http://calendar.test/basic.ics')
+    await page.getByRole('button', { name: 'Link calendar' }).click()
+    await expect(page.getByRole('alert').filter({ hasText: 'https://' })).toBeVisible()
+
+    await page.getByLabel('Name').fill('Work')
+    await url.fill('webcal://calendar.test/ical/private-secret/basic.ics')
+    await page.getByRole('button', { name: 'Link calendar' }).click()
+    await expect(page.getByText('Linked “Work” with 2 events')).toBeVisible()
+    const row = page.getByTestId('sub-row')
+    await expect(row).toContainText('2 events')
+    // The secret part of the address is never shown.
+    await expect(row).toContainText('calendar.test/…/basic.ics')
+    await expect(row).not.toContainText('private-secret')
+
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('3')
+    await expectOnlyPage('calendar')
+    await page.getByRole('button', { name: 'Back to today' }).click()
+    const linked = page.getByTestId('event-row').filter({ hasText: 'Google all-hands' })
+    await expect(linked).toContainText('Work · read-only')
+    await expect(page.getByRole('button', { name: 'Delete event: Google all-hands' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Open “Google all-hands”' })).toHaveCount(0)
+
+    // Removing the calendar removes its events.
+    await page.keyboard.press(',')
+    await row.getByRole('button', { name: 'Remove' }).click()
+    await row.getByRole('button', { name: 'Click again to remove' }).click()
+    await expect(page.getByTestId('sub-row')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('3')
+    await expect(page.getByTestId('event-row').filter({ hasText: 'Google' })).toHaveCount(0)
+  } finally {
+    await app.evaluate(({ protocol }) => protocol.unhandle('https'))
+  }
+})

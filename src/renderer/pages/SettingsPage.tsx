@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { LANGUAGE_NAMES, LOCALE_CODES } from '@shared/i18n'
-import type { AppInfo, Settings, UpdateStatus } from '@shared/types'
+import type { AppInfo, Settings, Subscription, UpdateStatus } from '@shared/types'
 import { Segmented, type SegmentOption } from '../components/Controls'
+import { useNow } from '../hooks/useNow'
 import { useI18n, type I18n } from '../i18n'
 import { api, call } from '../lib/api'
-import { events as eventActions, loadAll, updateSettings, useData } from '../store/data'
+import { events as eventActions, loadAll, subscriptions as subActions, updateSettings, useData } from '../store/data'
 import { showToast } from '../store/ui'
 
 function Group({ title, children }: { title: string; children: ReactNode }): React.JSX.Element {
@@ -90,6 +91,165 @@ function ResetButton(): React.JSX.Element {
     >
       {armed ? t('set.resetConfirm') : t('set.resetBtn')}
     </button>
+  )
+}
+
+/** Shows only the host and the file name: the full address is secret. */
+function maskUrl(url: string): string {
+  try {
+    const u = new URL(url)
+    const file = u.pathname.split('/').filter(Boolean).pop() ?? ''
+    return `${u.host}/…/${file}`
+  } catch {
+    return '…'
+  }
+}
+
+function SubscriptionRow({ sub }: { sub: Subscription }): React.JSX.Element {
+  const { t, tn, fmt } = useI18n()
+  const now = useNow('minute')
+  const [busy, setBusy] = useState(false)
+  const [armed, setArmed] = useState(false)
+  const timer = useRef<number | null>(null)
+  useEffect(
+    () => () => {
+      if (timer.current) window.clearTimeout(timer.current)
+    },
+    []
+  )
+  const status = `${tn('sub.events', sub.event_count)} · ${
+    sub.last_sync ? t('sub.synced', { when: fmt.edited(sub.last_sync, now) }) : t('sub.never')
+  }`
+  return (
+    <li
+      className="flex min-h-[4.5rem] items-center justify-between gap-6 border-b border-gray-1 py-3"
+      data-testid="sub-row"
+    >
+      <div className="min-w-0">
+        <p className="truncate font-semibold">{sub.name}</p>
+        <p className="truncate font-sans text-xs text-gray-2">{maskUrl(sub.url)}</p>
+        <p className="text-sm text-gray-3" aria-live="polite">
+          {busy ? t('sub.syncing') : status}
+        </p>
+        {sub.last_error && !busy && (
+          <p className="text-sm font-semibold underline" role="alert">
+            {t('sub.failed', { message: sub.last_error })}
+          </p>
+        )}
+      </div>
+      <div className="flex shrink-0 gap-2">
+        <button
+          type="button"
+          className="btn btn-sm"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true)
+            await subActions.sync(sub.id)
+            setBusy(false)
+          }}
+        >
+          {t('sub.syncNow')}
+        </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${armed ? 'btn-primary' : ''}`}
+          onClick={() => {
+            if (!armed) {
+              setArmed(true)
+              timer.current = window.setTimeout(() => setArmed(false), 4000)
+              return
+            }
+            setArmed(false)
+            void subActions.remove(sub)
+          }}
+        >
+          {armed ? t('sub.removeConfirm') : t('sub.remove')}
+        </button>
+      </div>
+    </li>
+  )
+}
+
+function GoogleCalendarGroup(): React.JSX.Element {
+  const { t } = useI18n()
+  const subs = useData((s) => s.subscriptions)
+  const [name, setName] = useState('')
+  const [url, setUrl] = useState('')
+  const [adding, setAdding] = useState(false)
+  const [syncingAll, setSyncingAll] = useState(false)
+
+  const submit = async (e: React.FormEvent): Promise<void> => {
+    e.preventDefault()
+    if (!url.trim() || adding) return
+    setAdding(true)
+    const ok = await subActions.add(name.trim(), url.trim())
+    setAdding(false)
+    if (ok) {
+      setName('')
+      setUrl('')
+    }
+  }
+
+  return (
+    <Group title={t('settings.subscriptions')}>
+      <div className="flex flex-col gap-2 border-b border-gray-1 py-3 text-sm text-gray-3">
+        <p>{t('sub.intro')}</p>
+        <p>{t('sub.howTo')}</p>
+        <p>{t('sub.privacy')}</p>
+      </div>
+
+      {subs.length === 0 ? (
+        <p className="border-b border-gray-1 py-3 text-gray-3">{t('sub.none')}</p>
+      ) : (
+        <ul>
+          {subs.map((s) => (
+            <SubscriptionRow key={s.id} sub={s} />
+          ))}
+        </ul>
+      )}
+
+      <form className="flex flex-col gap-2 border-b border-gray-1 py-4" onSubmit={(e) => void submit(e)}>
+        <div className="flex gap-2">
+          <input
+            className="field w-44 font-sans text-sm"
+            aria-label={t('sub.name')}
+            placeholder={t('sub.namePlaceholder')}
+            maxLength={100}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <input
+            type="url"
+            className="field min-w-0 flex-1 font-sans text-sm"
+            aria-label={t('sub.url')}
+            placeholder={t('sub.urlPlaceholder')}
+            autoComplete="off"
+            spellCheck={false}
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+          />
+        </div>
+        <div className="flex justify-end gap-2">
+          {subs.length > 1 && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={syncingAll}
+              onClick={async () => {
+                setSyncingAll(true)
+                await subActions.sync(null)
+                setSyncingAll(false)
+              }}
+            >
+              {syncingAll ? t('sub.syncing') : t('sub.syncAll')}
+            </button>
+          )}
+          <button type="submit" className="btn btn-sm btn-primary min-w-44" disabled={!url.trim() || adding}>
+            {adding ? t('sub.adding') : t('sub.add')}
+          </button>
+        </div>
+      </form>
+    </Group>
   )
 }
 
@@ -333,6 +493,8 @@ export function SettingsPage(): React.JSX.Element {
           />
         </Row>
       </Group>
+
+      <GoogleCalendarGroup />
 
       <Group title={t('settings.calendarData')}>
         <Row label={t('set.icsImport')} description={t('set.icsImportDesc')}>

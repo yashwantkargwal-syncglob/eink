@@ -19,6 +19,8 @@ Also included:
 - **Calendar files (.ics).** Import from Google Calendar, Outlook or Apple Calendar (recurring events,
   exceptions, time zones and cancelled occurrences are handled; importing the same file again updates
   instead of duplicating). Export all events as one .ics file.
+- **Google Calendar, one way:** paste the calendar's secret iCal address and its events appear
+  (read-only), refreshed every 30 minutes.
 - **Languages:** English, हिन्दी (Hindi) and தமிழ் (Tamil), with a hand-written i18n layer (no library).
 - **Mini clock:** a small always-on-top window with the time, the focus timer and the next event (`M`).
 - **Auto-update** from GitHub Releases in the installed app, and GitHub Actions for CI and releases.
@@ -126,6 +128,24 @@ skipped and counted in the import summary.
 
 Import: Calendar page (upload icon), Settings → Calendar files, or File → Import calendar. Export:
 Settings → Calendar files.
+
+## Linking Google Calendar (one-way)
+
+Settings → Google Calendar. In Google Calendar on the web open Settings → your calendar →
+_Integrate calendar_ and copy **Secret address in iCal format**, then paste it into Paperboard.
+Any other calendar with an iCal/webcal address (Outlook, Apple iCloud public calendars, holidays)
+works the same way.
+
+- The main process downloads the file on start, every 30 minutes, after the computer wakes up and
+  on _Sync now_ ([src/main/subscriptions.ts](src/main/subscriptions.ts)). Only `https://` (and
+  `webcal://`) addresses are accepted.
+- Events are matched by their iCalendar UID, so edits in Google update the same event here and
+  deleted events disappear. A failed download keeps the last good copy and shows the error.
+- Linked events are read-only in the app (main refuses to change them). Edit them in Google.
+- The address is a secret: it is stored only in the local database, shown shortened in the UI, and
+  is part of JSON backups (the events are not; they are downloaded again after an import).
+
+Two-way sync would need the Google Calendar API with OAuth and is not included.
 
 ## Updates and releases
 
@@ -260,7 +280,8 @@ If the app shows "could not open its database" or an error mentioning `NODE_MODU
 
 - Installers are not code-signed or notarized. Windows SmartScreen and macOS Gatekeeper will warn
   on first launch.
-- No sync with Google Calendar or other calendars: .ics files are imported and exported by hand.
+- Google Calendar sync is one-way (Google → Paperboard), with up to 30 minutes of delay; Google
+  itself can take a few hours to update the secret iCal address after a change.
 - Timed events are stored in local time without a time zone. Events imported from other zones are
   converted to your zone at import time.
 - The quote of the day is in English in every language.

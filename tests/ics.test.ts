@@ -130,6 +130,7 @@ describe('serializeIcs', () => {
     rrule: 'FREQ=WEEKLY;BYDAY=WE;UNTIL=20270101',
     exdates: ['2026-12-16'],
     uid: null,
+    subscription_id: null,
     created_at: '2026-12-01T00:00:00.000Z'
   }
 

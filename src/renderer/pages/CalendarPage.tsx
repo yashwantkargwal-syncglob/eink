@@ -72,6 +72,8 @@ function DayPanel({
 }): React.JSX.Element {
   const allTasks = useData((s) => s.tasks)
   const hour12 = useData((s) => s.settings.hour12)
+  const subs = useData((s) => s.subscriptions)
+  const subNames = useMemo(() => new Map(subs.map((x) => [x.id, x.name])), [subs])
   const { t, fmt, describe } = useI18n()
   const [deleting, setDeleting] = useState<Occurrence | null>(null)
   const dayEvents = useMemo(() => occurrences.filter((o) => o.date === date), [occurrences, date])
@@ -95,6 +97,48 @@ function DayPanel({
               const time = e.time
                 ? `${fmt.time(e.time, hour12)}${e.end_time ? `–${fmt.time(e.end_time, hour12)}` : ''}`
                 : t('common.allDay')
+              const linked = e.subscription_id !== null ? (subNames.get(e.subscription_id) ?? '') : null
+              const details = (
+                <>
+                  <span className="tnum w-24 shrink-0 font-sans text-sm text-gray-3">{time}</span>
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate">{e.title}</span>
+                    {(o.recurring || e.location || linked !== null) && (
+                      <span className="flex items-center gap-2 truncate font-sans text-xs text-gray-3">
+                        {o.recurring && (
+                          <span className="flex items-center gap-1 truncate">
+                            <RepeatIcon size={13} />
+                            {describe(e.rrule, e.date)}
+                          </span>
+                        )}
+                        {e.location && (
+                          <span className="flex items-center gap-1 truncate">
+                            <PinIcon size={13} />
+                            {e.location}
+                          </span>
+                        )}
+                        {linked !== null && (
+                          <span className="truncate" data-testid="linked-label">
+                            {t('sub.readOnly', { name: linked })}
+                          </span>
+                        )}
+                      </span>
+                    )}
+                  </span>
+                </>
+              )
+              // Events from a linked calendar (Google) are read-only: no editor and no delete button.
+              if (linked !== null) {
+                return (
+                  <li
+                    key={`${e.id}:${o.date}`}
+                    className="flex min-h-11 items-center gap-3 border-b border-gray-1 py-1"
+                    data-testid="event-row"
+                  >
+                    {details}
+                  </li>
+                )
+              }
               return (
                 <li key={`${e.id}:${o.date}`} className="flex min-h-11 items-center gap-2 border-b border-gray-1">
                   <button
@@ -104,26 +148,7 @@ function DayPanel({
                     onClick={() => onOpen(o)}
                     data-testid="event-row"
                   >
-                    <span className="tnum w-24 shrink-0 font-sans text-sm text-gray-3">{time}</span>
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate">{e.title}</span>
-                      {(o.recurring || e.location) && (
-                        <span className="flex items-center gap-2 truncate font-sans text-xs text-gray-3">
-                          {o.recurring && (
-                            <span className="flex items-center gap-1 truncate">
-                              <RepeatIcon size={13} />
-                              {describe(e.rrule, e.date)}
-                            </span>
-                          )}
-                          {e.location && (
-                            <span className="flex items-center gap-1 truncate">
-                              <PinIcon size={13} />
-                              {e.location}
-                            </span>
-                          )}
-                        </span>
-                      )}
-                    </span>
+                    {details}
                   </button>
                   <button
                     type="button"

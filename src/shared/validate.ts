@@ -16,6 +16,7 @@ import {
   type NoteUpdate,
   type Priority,
   type Settings,
+  type SubscriptionCreate,
   type Task,
   type TaskCreate,
   type TaskUpdate
@@ -205,8 +206,40 @@ export function event(v: unknown): CalendarEvent {
     rrule: rruleOrNull(o.rrule ?? null),
     exdates: array(ex, (x) => date(x, 'exdate'), 'exdates', 5000),
     uid: o.uid === null || o.uid === undefined ? null : text(o.uid, 'uid', 1000),
+    // Restored and imported events are always the user's own; linked calendars are re-downloaded.
+    subscription_id: null,
     created_at: isoTimestamp(o.created_at, 'created_at')
   }
+}
+
+/* ---------------- linked calendars ---------------- */
+
+/**
+ * A calendar's iCal address. webcal:// (used by many calendar sites) is the same as https://.
+ * Only https is accepted: the address is secret and must not travel unencrypted.
+ */
+export function calendarUrl(v: unknown): string {
+  if (typeof v !== 'string') fail('url must be a string')
+  let raw = v.trim()
+  if (raw.length === 0 || raw.length > 2000) fail('url must be 1-2000 characters')
+  if (/^webcals?:\/\//i.test(raw)) raw = raw.replace(/^webcals?:\/\//i, 'https://')
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    fail('url is not a valid address')
+  }
+  if (url.protocol !== 'https:') fail('url must start with https://')
+  if (url.username || url.password) fail('url must not contain a user name or password')
+  return url.toString()
+}
+
+export function subscriptionCreate(v: unknown): SubscriptionCreate {
+  const o = obj(v, 'subscription')
+  onlyKeys(o, ['name', 'url'], 'subscription')
+  const url = calendarUrl(o.url)
+  const name = typeof o.name === 'string' ? o.name.trim().slice(0, 100) : ''
+  return { name: name || new URL(url).hostname, url }
 }
 
 /* ---------- Notes ---------- */
@@ -282,15 +315,16 @@ export function array<T>(v: unknown, item: (x: unknown) => T, what: string, max 
 export function backup(v: unknown): BackupData {
   const o = obj(v, 'backup')
   if (o.app !== 'paperboard') fail('This file is not a Paperboard backup')
-  if (o.version !== 1 && o.version !== 2) fail('Unsupported backup version')
+  if (o.version !== 1 && o.version !== 2 && o.version !== 3) fail('Unsupported backup version')
   return {
     app: 'paperboard',
-    version: 2,
+    version: 3,
     exported_at: typeof o.exported_at === 'string' ? o.exported_at : new Date().toISOString(),
     tasks: array(o.tasks, task, 'tasks'),
     events: array(o.events, event, 'events'),
     notes: array(o.notes, note, 'notes'),
     focus_sessions: array(o.focus_sessions ?? [], focusSession, 'focus_sessions'),
-    settings: settingsPatch(o.settings ?? {}) as Settings
+    settings: settingsPatch(o.settings ?? {}) as Settings,
+    subscriptions: array(o.subscriptions ?? [], subscriptionCreate, 'subscriptions', 100)
   }
 }

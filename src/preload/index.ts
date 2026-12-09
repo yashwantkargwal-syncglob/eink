@@ -37,6 +37,12 @@ const api: PaperboardApi = {
     importIcs: () => invoke('events:importIcs'),
     exportIcs: () => invoke('events:exportIcs')
   },
+  subscriptions: {
+    list: () => invoke('subs:list'),
+    add: (input) => invoke('subs:add', input),
+    remove: (id) => invoke('subs:remove', id),
+    sync: (id) => invoke('subs:sync', id)
+  },
   notes: {
     list: () => invoke('notes:list'),
     create: (input = {}) => invoke('notes:create', input),

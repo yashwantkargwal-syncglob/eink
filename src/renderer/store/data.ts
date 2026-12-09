@@ -10,6 +10,7 @@ import {
   type Note,
   type NoteUpdate,
   type Settings,
+  type Subscription,
   type Task,
   type TaskCreate,
   type TaskUpdate,
@@ -24,6 +25,7 @@ interface DataState {
   settings: Settings
   tasks: Task[]
   events: CalendarEvent[]
+  subscriptions: Subscription[]
   notes: Note[]
   focusToday: number
   timer: TimerState
@@ -46,6 +48,7 @@ export const useData = create<DataState>(() => ({
   settings: DEFAULT_SETTINGS,
   tasks: [],
   events: [],
+  subscriptions: [],
   notes: [],
   focusToday: 0,
   timer: IDLE_TIMER,
@@ -67,15 +70,16 @@ export async function loadAll(): Promise<void> {
       api.notes.list(),
       api.timer.get(),
       api.window.isFullScreen(),
-      api.mini.isOpen()
+      api.mini.isOpen(),
+      api.subscriptions.list()
     ])
   )
   if (!res) {
     set({ ready: true })
     return
   }
-  const [settings, tasks, events, notes, timer, fullscreen, miniOpen] = res
-  set({ settings, tasks, events, notes, timer, fullscreen, miniOpen, ready: true })
+  const [settings, tasks, events, notes, timer, fullscreen, miniOpen, subscriptions] = res
+  set({ settings, tasks, events, notes, timer, fullscreen, miniOpen, subscriptions, ready: true })
   await refreshFocusToday()
 }
 
@@ -179,6 +183,36 @@ export const events = {
   async exportIcs(): Promise<void> {
     const res = await call(() => api.events.exportIcs())
     if (res && !res.canceled && res.path) showToast(getI18n().t('toast.icsExported', { path: res.path }))
+  }
+}
+
+/* ---------------- linked calendars ---------------- */
+
+async function reloadEvents(): Promise<void> {
+  const res = await call(() => Promise.all([api.events.list(), api.subscriptions.list()]))
+  if (res) set({ events: res[0], subscriptions: res[1] })
+}
+
+export const subscriptions = {
+  /** Links a calendar. Main downloads it first, so a wrong address fails here with an error toast. */
+  async add(name: string, url: string): Promise<boolean> {
+    const sub = await call(() => api.subscriptions.add({ name, url }), { save: true })
+    if (!sub) return false
+    await reloadEvents()
+    showToast(getI18n().tn('toast.subAdded', sub.event_count, { name: truncate(sub.name) }))
+    return true
+  },
+  async remove(sub: Subscription): Promise<void> {
+    const ok = await call(() => api.subscriptions.remove(sub.id).then(() => true), { save: true })
+    if (!ok) return
+    await reloadEvents()
+    showToast(getI18n().t('toast.subRemoved', { name: truncate(sub.name) }))
+  },
+  async sync(id: number | null): Promise<void> {
+    const list = await call(() => api.subscriptions.sync(id))
+    if (!list) return
+    await reloadEvents()
+    if (list.every((s) => !s.last_error)) showToast(getI18n().t('toast.subSynced'))
   }
 }
 

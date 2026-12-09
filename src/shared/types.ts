@@ -42,6 +42,8 @@ export interface CalendarEvent {
   exdates: string[]
   /** iCalendar UID for imported events, used to update instead of duplicate on re-import. */
   uid: string | null
+  /** Set for events that come from a linked calendar (read-only in the app). */
+  subscription_id: number | null
   created_at: string
 }
 
@@ -61,6 +63,24 @@ export interface EventUpdate {
   title?: string
   location?: string
   rrule?: string | null
+}
+
+/** A linked calendar (e.g. Google Calendar's secret iCal address), synced one way into the app. */
+export interface Subscription {
+  id: number
+  name: string
+  url: string
+  /** ISO timestamp of the last successful sync. */
+  last_sync: string | null
+  /** Message of the last failed sync, cleared by a successful one. */
+  last_error: string | null
+  event_count: number
+  created_at: string
+}
+
+export interface SubscriptionCreate {
+  name: string
+  url: string
 }
 
 /** Which occurrences of a repeating event an edit or delete applies to (like Google Calendar). */
@@ -205,13 +225,15 @@ export interface UpdateStatus {
 
 export interface BackupData {
   app: 'paperboard'
-  version: 1 | 2
+  version: 1 | 2 | 3
   exported_at: string
   tasks: Task[]
   events: CalendarEvent[]
   notes: Note[]
   focus_sessions: FocusSession[]
   settings: Settings
+  /** Linked calendars (their events are downloaded again after an import). */
+  subscriptions: SubscriptionCreate[]
 }
 
 export interface BackupCounts {
@@ -272,6 +294,11 @@ export interface IpcContract {
   'events:restore': { args: [CalendarEvent[]]; result: CalendarEvent[] }
   'events:importIcs': { args: []; result: IcsImportResult }
   'events:exportIcs': { args: []; result: ExportResult }
+
+  'subs:list': { args: []; result: Subscription[] }
+  'subs:add': { args: [SubscriptionCreate]; result: Subscription }
+  'subs:remove': { args: [number]; result: void }
+  'subs:sync': { args: [number | null]; result: Subscription[] }
 
   'notes:list': { args: []; result: Note[] }
   'notes:create': { args: [NoteCreate]; result: Note }
@@ -349,6 +376,13 @@ export interface PaperboardApi {
     restore(events: CalendarEvent[]): Promise<CalendarEvent[]>
     importIcs(): Promise<IcsImportResult>
     exportIcs(): Promise<ExportResult>
+  }
+  subscriptions: {
+    list(): Promise<Subscription[]>
+    add(input: SubscriptionCreate): Promise<Subscription>
+    remove(id: number): Promise<void>
+    /** Syncs one calendar, or all of them when `id` is null. */
+    sync(id: number | null): Promise<Subscription[]>
   }
   notes: {
     list(): Promise<Note[]>

@@ -5,7 +5,9 @@ import { parseIcs, serializeIcs } from '@shared/ics'
 import type { IcsImportResult, IpcChannel, IpcContract, IpcEventName, IpcEvents, UpdateStatus } from '@shared/types'
 import * as v from '@shared/validate'
 import type { Repos } from './db'
+import { ReadOnlyEventError } from './db/repos'
 import { mt } from './i18n'
+import type { CalendarSync } from './subscriptions'
 import type { FocusTimer } from './timer'
 
 type Handler<K extends IpcChannel> = (
@@ -21,6 +23,7 @@ export interface IpcDeps {
   onRendererReady: (win: BrowserWindow) => void
   mini: { toggle(): boolean; isOpen(): boolean; close(): void }
   updates: { get(): UpdateStatus; check(): Promise<UpdateStatus>; install(): void }
+  sync: CalendarSync
   userDataPath: string
 }
 
@@ -37,7 +40,12 @@ function isTrustedSender(e: IpcMainInvokeEvent): boolean {
 function handle<K extends IpcChannel>(channel: K, fn: Handler<K>): void {
   ipcMain.handle(channel, async (e, ...args: unknown[]) => {
     if (!isTrustedSender(e)) throw new Error('Untrusted IPC sender')
-    return fn.call(e, ...args)
+    try {
+      return await fn.call(e, ...args)
+    } catch (err) {
+      if (err instanceof ReadOnlyEventError) throw new Error(mt('error.subReadOnly'), { cause: err })
+      throw err
+    }
   })
 }
 
@@ -153,8 +161,29 @@ export function registerIpc(deps: IpcDeps): void {
       filters: [{ name: mt('dialog.calendarFiles'), extensions: ['ics'] }]
     })
     if (!file) return { canceled: true }
-    await writeFile(file, serializeIcs(repos.events.list()), 'utf8')
+    await writeFile(file, serializeIcs(repos.events.ownList()), 'utf8')
     return { canceled: false, path: file }
+  })
+
+  /* linked calendars (one-way sync, e.g. Google Calendar's secret iCal address) */
+  handle('subs:list', () => repos.subscriptions.list())
+  handle('subs:add', async (input) => {
+    let valid: ReturnType<typeof v.subscriptionCreate>
+    try {
+      valid = v.subscriptionCreate(input)
+    } catch {
+      throw new Error(mt('error.subUrl'))
+    }
+    return deps.sync.add(valid)
+  })
+  handle('subs:remove', function (id) {
+    repos.subscriptions.remove(v.id(id))
+    broadcast('data:changed', null, this.sender)
+  })
+  handle('subs:sync', async (id) => {
+    if (id === null) return deps.sync.syncAll()
+    await deps.sync.syncOne(v.id(id))
+    return repos.subscriptions.list()
   })
 
   /* notes */
@@ -229,6 +258,7 @@ export function registerIpc(deps: IpcDeps): void {
     if (confirm.response !== 0) return { canceled: true }
 
     const counts = repos.data.importAll(backup)
+    void deps.sync.syncAll() // download the linked calendars from the backup again
     timer.reset()
     deps.onSettingsChanged()
     broadcast('settings:changed', repos.settings.getAll(), this.sender)
