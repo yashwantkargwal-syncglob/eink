@@ -1,0 +1,194 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { formatEdited } from '@shared/date'
+import type { Note } from '@shared/types'
+import { EmptyState } from '../components/Controls'
+import { PlusIcon, TrashIcon } from '../components/Icons'
+import { useNow } from '../hooks/useNow'
+import { notes as actions, useData } from '../store/data'
+import { beginSave, endSave } from '../store/ui'
+
+const AUTOSAVE_MS = 350
+
+function firstLine(body: string): string {
+  const line = body.split('\n').find((l) => l.trim().length > 0)
+  return line?.trim() ?? ''
+}
+
+function countWords(s: string): number {
+  const m = s.trim().match(/\S+/g)
+  return m ? m.length : 0
+}
+
+interface EditorProps {
+  note: Note
+  onDeleted: () => void
+  focusTitle: boolean
+}
+
+/** Editor for one note. Keyed by note id, so switching notes remounts it with fresh state. */
+function NoteEditor({ note, onDeleted, focusTitle }: EditorProps): React.JSX.Element {
+  const [title, setTitle] = useState(note.title)
+  const [body, setBody] = useState(note.body)
+  const pending = useRef<{ title?: string; body?: string }>({})
+  const timer = useRef<number | null>(null)
+  const saving = useRef(false)
+  const now = useNow('minute')
+  const titleRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (focusTitle) titleRef.current?.focus()
+  }, [focusTitle])
+
+  const flush = useCallback(() => {
+    if (timer.current !== null) {
+      window.clearTimeout(timer.current)
+      timer.current = null
+    }
+    const patch = pending.current
+    pending.current = {}
+    if (saving.current) endSave()
+    saving.current = false
+    if (patch.title === undefined && patch.body === undefined) return
+    void actions.update(note.id, patch)
+  }, [note.id])
+
+  const schedule = (patch: { title?: string; body?: string }): void => {
+    pending.current = { ...pending.current, ...patch }
+    if (!saving.current) {
+      saving.current = true
+      beginSave() // status bar shows "Saving…" while the debounce is pending
+    }
+    if (timer.current !== null) window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(flush, AUTOSAVE_MS)
+  }
+
+  // Save anything pending when switching notes or leaving the page.
+  useEffect(() => flush, [flush])
+
+  const words = useMemo(() => countWords(`${title} ${body}`), [title, body])
+
+  return (
+    <section className="flex min-h-0 flex-1 flex-col" aria-label="Note editor">
+      <input
+        ref={titleRef}
+        className="w-full border-b-2 border-ink bg-transparent pb-3 text-3xl font-semibold placeholder:text-gray-2"
+        placeholder="Untitled"
+        aria-label="Note title"
+        maxLength={500}
+        value={title}
+        onChange={(e) => {
+          setTitle(e.target.value)
+          schedule({ title: e.target.value })
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            document.getElementById('note-body')?.focus()
+          }
+        }}
+      />
+      <textarea
+        id="note-body"
+        className="ruled mt-4 min-h-0 w-full flex-1 resize-none bg-transparent text-[1.0625rem] select-text"
+        placeholder="Start writing…"
+        aria-label="Note body"
+        spellCheck
+        value={body}
+        onChange={(e) => {
+          setBody(e.target.value)
+          schedule({ body: e.target.value })
+        }}
+      />
+      <footer className="mt-3 flex min-h-11 items-center justify-between border-t-2 border-ink pt-3 font-sans text-sm text-gray-3">
+        <span className="tnum">
+          {words} {words === 1 ? 'word' : 'words'} · Edited {formatEdited(note.updated_at, now)}
+        </span>
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={async () => {
+            flush()
+            const ok = await actions.remove({ ...note, title, body })
+            if (ok) onDeleted()
+          }}
+        >
+          <TrashIcon size={16} /> Delete
+        </button>
+      </footer>
+    </section>
+  )
+}
+
+export function NotesPage(): React.JSX.Element {
+  const notes = useData((s) => s.notes)
+  const [selectedId, setSelectedId] = useState<number | null>(() => notes[0]?.id ?? null)
+  const [justCreated, setJustCreated] = useState<number | null>(null)
+  const selected = notes.find((n) => n.id === selectedId) ?? null
+
+  // If the selected note disappears (deleted), fall back to the most recent one.
+  useEffect(() => {
+    if (selectedId !== null && !notes.some((n) => n.id === selectedId)) setSelectedId(notes[0]?.id ?? null)
+    if (selectedId === null && notes.length > 0) setSelectedId(notes[0].id)
+  }, [notes, selectedId])
+
+  const create = async (): Promise<void> => {
+    const n = await actions.create()
+    if (n) {
+      setJustCreated(n.id)
+      setSelectedId(n.id)
+    }
+  }
+
+  return (
+    <div className="mx-auto flex h-full max-w-6xl gap-8 px-10 py-8">
+      <aside className="flex w-72 shrink-0 flex-col" aria-label="Notes list">
+        <button type="button" className="btn btn-primary mb-4 w-full" onClick={() => void create()}>
+          <PlusIcon size={18} /> New note
+        </button>
+        {notes.length === 0 ? (
+          <p className="text-sm text-gray-3">No notes yet.</p>
+        ) : (
+          <ul className="min-h-0 flex-1 overflow-y-auto border-t-2 border-ink">
+            {notes.map((n) => {
+              const active = n.id === selectedId
+              return (
+                <li key={n.id}>
+                  <button
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setSelectedId(n.id)}
+                    className={`block w-full cursor-pointer border-b-2 border-gray-1 px-3 py-2.5 text-left ${
+                      active ? 'bg-ink text-paper' : 'hover:bg-gray-1'
+                    }`}
+                  >
+                    <span className="block truncate font-semibold">{n.title || 'Untitled'}</span>
+                    <span className={`block truncate text-sm ${active ? 'text-gray-1' : 'text-gray-3'}`}>
+                      {firstLine(n.body) || 'No text'}
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </aside>
+
+      {selected ? (
+        <NoteEditor
+          key={selected.id}
+          note={selected}
+          focusTitle={justCreated === selected.id}
+          onDeleted={() => setSelectedId(null)}
+        />
+      ) : (
+        <div className="flex flex-1 items-start">
+          <div className="w-full">
+            <EmptyState title="No note selected">
+              Create a note with the New note button. Notes save themselves as you type.
+            </EmptyState>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

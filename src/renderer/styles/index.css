@@ -1,0 +1,289 @@
+@import 'tailwindcss';
+
+/* ------------------------------------------------------------------
+   Design tokens. Grayscale only: no other colours exist in this app.
+   ------------------------------------------------------------------ */
+@theme {
+  --color-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --inset-shadow-*: initial;
+  --drop-shadow-*: initial;
+  --text-shadow-*: initial;
+  --blur-*: initial;
+  --font-*: initial;
+  --animate-*: initial;
+}
+
+@theme inline {
+  --color-paper: var(--pb-paper);
+  --color-ink: var(--pb-ink);
+  --color-gray-1: var(--pb-gray-1);
+  --color-gray-2: var(--pb-gray-2);
+  --color-gray-3: var(--pb-gray-3);
+
+  --font-serif: 'Literata', Georgia, 'Times New Roman', serif;
+  --font-sans: 'Inter', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', Consolas, 'Courier New', monospace;
+  --font-body: var(--pb-font);
+}
+
+:root {
+  --pb-paper: #ecebe4;
+  --pb-ink: #1c1c1c;
+  --pb-gray-1: #d3d2cb;
+  --pb-gray-2: #8f8e88;
+  --pb-gray-3: #4b4b48;
+  --pb-font: var(--font-serif);
+  /* Ruled notebook line, drawn as an SVG so no gradient is involved. */
+  --pb-rule: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='32' viewBox='0 0 8 32' preserveAspectRatio='none'%3E%3Crect x='0' y='25' width='8' height='1' fill='%23d3d2cb'/%3E%3C/svg%3E");
+  color-scheme: light;
+  accent-color: var(--pb-ink);
+  font-size: 16px;
+}
+
+:root[data-theme='night'] {
+  --pb-paper: #1b1b1a;
+  --pb-ink: #dddcd5;
+  --pb-gray-1: #353533;
+  --pb-gray-2: #7a7973;
+  --pb-gray-3: #b0afa9;
+  --pb-rule: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='32' viewBox='0 0 8 32' preserveAspectRatio='none'%3E%3Crect x='0' y='25' width='8' height='1' fill='%23353533'/%3E%3C/svg%3E");
+  color-scheme: dark;
+}
+
+:root[data-size='s'] {
+  font-size: 14px;
+}
+:root[data-size='m'] {
+  font-size: 16px;
+}
+:root[data-size='l'] {
+  font-size: 18px;
+}
+
+:root[data-font='serif'] {
+  --pb-font: var(--font-serif);
+}
+:root[data-font='sans'] {
+  --pb-font: var(--font-sans);
+}
+:root[data-font='mono'] {
+  --pb-font: var(--font-mono);
+}
+
+/* ------------------------------------------------------------------
+   E-paper rules: square, flat, instant.
+   ------------------------------------------------------------------ */
+*,
+*::before,
+*::after {
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  transition: none !important;
+  animation: none !important;
+  scroll-behavior: auto !important;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--pb-paper);
+  color: var(--pb-ink);
+  font-family: var(--pb-font);
+  font-feature-settings: 'kern' 1;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: var(--pb-ink);
+  color: var(--pb-paper);
+}
+
+:focus {
+  outline: none;
+}
+:focus-visible {
+  outline: 2px dashed var(--pb-ink);
+  outline-offset: 2px;
+}
+
+::placeholder {
+  color: var(--pb-gray-2);
+  opacity: 1;
+}
+
+/* Square grayscale scrollbars. */
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+::-webkit-scrollbar-track {
+  background: var(--pb-paper);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--pb-gray-1);
+  border: 3px solid var(--pb-paper);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--pb-gray-2);
+}
+::-webkit-scrollbar-corner {
+  background: var(--pb-paper);
+}
+
+input[type='date']::-webkit-calendar-picker-indicator,
+input[type='time']::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.8;
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.drag {
+  -webkit-app-region: drag;
+  user-select: none;
+}
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* ------------------------------------------------------------------
+   Components
+   ------------------------------------------------------------------ */
+@layer components {
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 1rem;
+    border: 2px solid var(--pb-ink);
+    background: var(--pb-paper);
+    color: var(--pb-ink);
+    font-family: inherit;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+  }
+  .btn:hover,
+  .btn:active,
+  .btn[aria-pressed='true'] {
+    background: var(--pb-ink);
+    color: var(--pb-paper);
+  }
+  .btn-primary {
+    background: var(--pb-ink);
+    color: var(--pb-paper);
+  }
+  .btn-primary:hover,
+  .btn-primary:active {
+    background: var(--pb-paper);
+    color: var(--pb-ink);
+  }
+  .btn:disabled,
+  .btn:disabled:hover {
+    background: var(--pb-paper);
+    color: var(--pb-gray-2);
+    border-color: var(--pb-gray-2);
+    cursor: default;
+  }
+  .btn-sm {
+    min-height: 36px;
+    font-size: 0.875rem;
+    padding: 0 0.75rem;
+  }
+
+  /* Icon button: no frame until hovered, still a 44px target. */
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    border: 2px solid transparent;
+    background: transparent;
+    color: var(--pb-ink);
+    cursor: pointer;
+  }
+  .icon-btn:hover,
+  .icon-btn:active,
+  .icon-btn[aria-pressed='true'] {
+    background: var(--pb-ink);
+    color: var(--pb-paper);
+  }
+
+  .field {
+    min-height: 44px;
+    border: 2px solid var(--pb-ink);
+    background: var(--pb-paper);
+    color: var(--pb-ink);
+    padding: 0 0.75rem;
+    font-family: inherit;
+    font-size: 1rem;
+    min-width: 0;
+  }
+  .field:focus-visible {
+    outline-offset: 2px;
+  }
+
+  select.field {
+    appearance: none;
+    padding-right: 2rem;
+    cursor: pointer;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%238f8e88' stroke-width='2'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.7rem center;
+  }
+
+  .label-caps {
+    font-family: var(--font-sans);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--pb-gray-3);
+  }
+
+  .rule-ink {
+    border-color: var(--pb-ink);
+  }
+}
+
+/* Paper grain: fractal noise, desaturated, ~7% opacity. Purely decorative. */
+.paper-grain {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 40;
+  opacity: 0.07;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 240px 240px;
+}
+
+/* Notebook editor: rules line up with the text baseline. */
+.ruled {
+  --lh: 2rem;
+  line-height: var(--lh);
+  background-image: var(--pb-rule);
+  background-size: 100% var(--lh);
+  background-repeat: repeat;
+  background-attachment: local;
+  background-position: 0 0;
+  padding-top: 0;
+}

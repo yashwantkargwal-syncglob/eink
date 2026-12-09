@@ -1,0 +1,48 @@
+appId: com.paperboard.app
+productName: Paperboard
+copyright: Copyright © 2026 Paperboard
+directories:
+  buildResources: build
+  output: release/${version}
+files:
+  - out/**
+  - package.json
+  - '!**/*.map'
+  - '!**/node_modules/*/{CHANGELOG.md,README.md,README,readme.md,readme}'
+  - '!**/node_modules/*/{test,__tests__,tests,powered-test,example,examples}'
+  - '!**/node_modules/better-sqlite3/{deps,src,docs}/**'
+asarUnpack:
+  - resources/**
+  - '**/*.node'
+npmRebuild: false
+win:
+  executableName: Paperboard
+  icon: build/icon.png
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  artifactName: ${productName}-Setup-${version}.${ext}
+  shortcutName: ${productName}
+  uninstallDisplayName: ${productName}
+  createDesktopShortcut: always
+mac:
+  icon: build/icon.png
+  category: public.app-category.productivity
+  target:
+    - target: dmg
+      arch: [x64, arm64]
+  notarize: false
+dmg:
+  artifactName: ${productName}-${version}-${arch}.${ext}
+linux:
+  icon: build/icon.png
+  category: Utility
+  maintainer: Paperboard
+  target:
+    - AppImage
+appImage:
+  artifactName: ${productName}-${version}.${ext}
