@@ -126,6 +126,92 @@ export const migrations: Migration[] = [
         END;
       `)
     }
+  },
+  {
+    version: 5,
+    name: 'mini apps, repeating tasks, subtasks, pinned notes, focus on a task',
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE tasks ADD COLUMN rrule TEXT NULL;
+        ALTER TABLE tasks ADD COLUMN parent_id INTEGER NULL;
+        CREATE INDEX idx_tasks_parent ON tasks(parent_id);
+
+        ALTER TABLE notes ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+
+        ALTER TABLE focus_sessions ADD COLUMN task_id INTEGER NULL;
+        ALTER TABLE focus_sessions ADD COLUMN task_title TEXT NULL;
+
+        CREATE TABLE habits (
+          id INTEGER PRIMARY KEY,
+          title TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+        CREATE TABLE habit_checks (
+          habit_id INTEGER NOT NULL,
+          date TEXT NOT NULL,
+          PRIMARY KEY (habit_id, date)
+        );
+        CREATE INDEX idx_habit_checks_date ON habit_checks(date);
+
+        CREATE TABLE journal (
+          date TEXT PRIMARY KEY,
+          mood INTEGER NULL CHECK (mood BETWEEN 1 AND 5),
+          body TEXT NOT NULL DEFAULT '',
+          updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE books (
+          id INTEGER PRIMARY KEY,
+          title TEXT NOT NULL,
+          author TEXT NOT NULL DEFAULT '',
+          total_pages INTEGER NOT NULL DEFAULT 0,
+          current_page INTEGER NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'want' CHECK (status IN ('want', 'reading', 'done')),
+          finished_on TEXT NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE expenses (
+          id INTEGER PRIMARY KEY,
+          date TEXT NOT NULL,
+          amount INTEGER NOT NULL,
+          category TEXT NOT NULL,
+          note TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX idx_expenses_date ON expenses(date);
+
+        CREATE TABLE countdowns (
+          id INTEGER PRIMARY KEY,
+          title TEXT NOT NULL,
+          date TEXT NOT NULL,
+          on_clock INTEGER NOT NULL DEFAULT 1,
+          created_at TEXT NOT NULL
+        );
+      `)
+    }
+  },
+  {
+    version: 6,
+    name: 'PDF books with highlights, drawings and notes',
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE books ADD COLUMN file_path TEXT NULL;
+        CREATE TABLE book_marks (
+          id INTEGER PRIMARY KEY,
+          book_id INTEGER NOT NULL,
+          page INTEGER NOT NULL,
+          kind TEXT NOT NULL CHECK (kind IN ('highlight', 'ink', 'note')),
+          shape TEXT NOT NULL,
+          quote TEXT NOT NULL DEFAULT '',
+          text TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE INDEX idx_book_marks_book ON book_marks(book_id, page);
+      `)
+    }
   }
 ]
 

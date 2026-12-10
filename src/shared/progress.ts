@@ -11,7 +11,9 @@ export interface DayStats {
   tasks: number
   events: number
   focus: number
-  /** tasks + events + focus sessions */
+  /** Habits ticked off. */
+  habits: number
+  /** tasks + events + focus sessions + habits */
   total: number
 }
 
@@ -24,6 +26,7 @@ export interface ProgressSummary {
   rate: number | null
   focusSessions: number
   focusMinutes: number
+  habitChecks: number
   total: number
   /** Days up to today (inside the period) with at least one thing done. */
   activeDays: number
@@ -62,11 +65,17 @@ export function shiftPeriod(
 
 const localDate = (iso: string): string => toISODate(new Date(iso))
 
+/** Minutes of a focus session, capped (a long pause should not count as focus). */
+function sessionMinutes(s: { started_at: string; ended_at: string }): number {
+  const min = (new Date(s.ended_at).getTime() - new Date(s.started_at).getTime()) / 60_000
+  return Math.max(0, Math.min(MAX_SESSION_MIN, Math.round(min)))
+}
+
 export function summarize(data: ProgressData, from: string, to: string, today: string): ProgressSummary {
   const days: DayStats[] = []
   const index = new Map<string, DayStats>()
   for (let d = from; d <= to; d = addDays(d, 1)) {
-    const day = { date: d, tasks: 0, events: 0, focus: 0, total: 0 }
+    const day = { date: d, tasks: 0, events: 0, focus: 0, habits: 0, total: 0 }
     days.push(day)
     index.set(d, day)
   }
@@ -87,16 +96,21 @@ export function summarize(data: ProgressData, from: string, to: string, today: s
     const day = index.get(localDate(s.ended_at))
     if (!day) continue
     day.focus++
-    const min = (new Date(s.ended_at).getTime() - new Date(s.started_at).getTime()) / 60_000
-    focusMinutes += Math.max(0, Math.min(MAX_SESSION_MIN, Math.round(min)))
+    focusMinutes += sessionMinutes(s)
   }
+  for (const h of data.habits) {
+    const day = index.get(h.date)
+    if (day) day.habits++
+  }
+  let habitChecks = 0
   let tasksDone = 0
   let eventsDone = 0
   let focusSessions = 0
   let activeDays = 0
   let elapsedDays = 0
   for (const d of days) {
-    d.total = d.tasks + d.events + d.focus
+    d.total = d.tasks + d.events + d.focus + d.habits
+    habitChecks += d.habits
     tasksDone += d.tasks
     eventsDone += d.events
     focusSessions += d.focus
@@ -114,7 +128,8 @@ export function summarize(data: ProgressData, from: string, to: string, today: s
     rate: answered > 0 ? eventsDone / answered : null,
     focusSessions,
     focusMinutes,
-    total: tasksDone + eventsDone + focusSessions,
+    habitChecks,
+    total: tasksDone + eventsDone + focusSessions + habitChecks,
     activeDays,
     elapsedDays
   }
@@ -129,6 +144,7 @@ export function streak(data: ProgressData, today: string): number {
   for (const c of data.completions) active.add(localDate(c.done_at))
   for (const c of data.checkins) if (c.status === 'done') active.add(c.date)
   for (const s of data.focus) if (s.mode === 'focus' && s.completed) active.add(localDate(s.ended_at))
+  for (const h of data.habits) active.add(h.date)
   let day = active.has(today) ? today : addDays(today, -1)
   let n = 0
   while (active.has(day)) {
@@ -136,6 +152,31 @@ export function streak(data: ProgressData, today: string): number {
     day = addDays(day, -1)
   }
   return n
+}
+
+export interface TaskFocus {
+  /** Null for sessions of a task that was deleted before the title was kept. */
+  task_id: number | null
+  title: string
+  minutes: number
+  sessions: number
+}
+
+/** Focus time per task in the dates from..to (completed focus sessions with a task), most first. */
+export function focusByTask(data: ProgressData, from: string, to: string): TaskFocus[] {
+  const m = new Map<string, TaskFocus>()
+  for (const s of data.focus) {
+    if (s.mode !== 'focus' || !s.completed || !s.task_title) continue
+    const d = localDate(s.ended_at)
+    if (d < from || d > to) continue
+    const key = s.task_id === null ? `t:${s.task_title}` : `i:${s.task_id}`
+    const cur = m.get(key) ?? { task_id: s.task_id, title: s.task_title, minutes: 0, sessions: 0 }
+    cur.minutes += sessionMinutes(s)
+    cur.sessions++
+    cur.title = s.task_title // the latest title
+    m.set(key, cur)
+  }
+  return [...m.values()].sort((a, b) => b.minutes - a.minutes || (a.title < b.title ? -1 : 1))
 }
 
 /** Done in the first `days` days of the period starting at `from` (to compare like with like). */

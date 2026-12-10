@@ -7,9 +7,14 @@ import './styles/index.css'
 
 import { App } from './App'
 import { MiniApp } from './MiniApp'
+import { QuickApp } from './QuickApp'
 
-// The mini clock window loads the same page with #mini.
-const isMini = window.location.hash === '#mini'
-if (isMini) document.documentElement.dataset.mini = 'true'
+// The mini clock window loads the same page with #mini, the quick-add box with #quick.
+const hash = window.location.hash
+const isMini = hash === '#mini'
+const isQuick = hash === '#quick'
+if (isMini || isQuick) document.documentElement.dataset.mini = 'true'
 
-createRoot(document.getElementById('root')!).render(<StrictMode>{isMini ? <MiniApp /> : <App />}</StrictMode>)
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>{isMini ? <MiniApp /> : isQuick ? <QuickApp /> : <App />}</StrictMode>
+)

@@ -10,6 +10,8 @@ export interface TrayDeps {
   toggleTimer: () => void
   toggleMini: () => void
   isMiniOpen: () => boolean
+  /** Opens the quick "add a task" box. */
+  quickAdd: () => void
   /** The 12/24-hour clock setting. */
   hour12: () => boolean
   quit: () => void
@@ -48,6 +50,11 @@ export class AppTray {
       this.tray.setContextMenu(
         Menu.buildFromTemplate([
           { label: mt('tray.show'), click: () => this.deps.showWindow() },
+          {
+            label: mt('tray.quickAdd'),
+            accelerator: 'CommandOrControl+Shift+Space',
+            click: () => this.deps.quickAdd()
+          },
           { type: 'separator' },
           { label, click: () => this.deps.toggleTimer() },
           { label: mt('tray.mini'), type: 'checkbox', checked: miniOpen, click: () => this.deps.toggleMini() },

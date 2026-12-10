@@ -9,6 +9,10 @@ export interface Task {
   priority: Priority
   /** YYYY-MM-DD or null */
   due_date: string | null
+  /** RFC 5545 RRULE (without "RRULE:"). Ticking a repeating task moves it to its next date. */
+  rrule: string | null
+  /** Set for a subtask: the id of its parent task (one level only). */
+  parent_id: number | null
   created_at: string
   updated_at: string
 }
@@ -17,6 +21,8 @@ export interface TaskCreate {
   title: string
   priority?: Priority
   due_date?: string | null
+  rrule?: string | null
+  parent_id?: number | null
 }
 
 export interface TaskUpdate {
@@ -24,6 +30,7 @@ export interface TaskUpdate {
   done?: boolean
   priority?: Priority
   due_date?: string | null
+  rrule?: string | null
 }
 
 export interface CalendarEvent {
@@ -97,6 +104,8 @@ export interface Note {
   id: number
   title: string
   body: string
+  /** Pinned notes are listed first. */
+  pinned: boolean
   updated_at: string
 }
 
@@ -108,6 +117,7 @@ export interface NoteCreate {
 export interface NoteUpdate {
   title?: string
   body?: string
+  pinned?: boolean
 }
 
 export type FocusMode = 'focus' | 'short' | 'long'
@@ -118,9 +128,196 @@ export interface FocusSession {
   started_at: string
   ended_at: string
   completed: boolean
+  /** The task the session was spent on, if one was chosen. */
+  task_id: number | null
+  /** The task's title at the time (kept when the task is deleted). */
+  task_title: string | null
 }
 
 export type FocusSessionCreate = Omit<FocusSession, 'id'>
+
+/* ---------- Mini apps ---------- */
+
+export interface Habit {
+  id: number
+  title: string
+  created_at: string
+}
+
+/** A habit ticked off on a date. */
+export interface HabitCheck {
+  habit_id: number
+  date: string
+}
+
+/** A deleted habit with its history, for Undo. */
+export interface HabitBundle {
+  habit: Habit
+  dates: string[]
+}
+
+export type Mood = 1 | 2 | 3 | 4 | 5
+
+/** One journal entry per day. */
+export interface JournalEntry {
+  date: string
+  mood: Mood | null
+  body: string
+  updated_at: string
+}
+
+export interface JournalUpdate {
+  mood?: Mood | null
+  body?: string
+}
+
+/** A day that has an entry, for marking days in the journal's date strip. */
+export interface JournalDay {
+  date: string
+  mood: Mood | null
+}
+
+export type BookStatus = 'want' | 'reading' | 'done'
+
+export interface Book {
+  id: number
+  title: string
+  author: string
+  total_pages: number
+  current_page: number
+  status: BookStatus
+  /** YYYY-MM-DD when it was finished. */
+  finished_on: string | null
+  /** Full path of the book's PDF on this computer, or null. Only main sets it, from a file dialog. */
+  file_path: string | null
+  created_at: string
+  updated_at: string
+}
+
+/** A book with its marks, as removed (so Undo can put both back). */
+export interface BookBundle {
+  book: Book
+  marks: BookMark[]
+}
+
+/* ---------- marks in a book's PDF ---------- */
+
+/** x, y, width, height as fractions (0–1) of the page, from its top-left corner. */
+export type MarkRect = [number, number, number, number]
+/** x, y as fractions (0–1) of the page. */
+export type MarkPoint = [number, number]
+
+export type MarkKind = 'highlight' | 'ink' | 'note'
+export const MARK_KINDS: readonly MarkKind[] = ['highlight', 'ink', 'note']
+
+/** Where a mark is on its page. */
+export type MarkShape =
+  { kind: 'highlight'; rects: MarkRect[] } | { kind: 'ink'; points: MarkPoint[] } | { kind: 'note'; at: MarkPoint }
+
+export type BookMark = MarkShape & {
+  id: number
+  book_id: number
+  /** 1-based page number. */
+  page: number
+  /** The highlighted words, if any. */
+  quote: string
+  /** What the reader wrote: the note, or a comment on a highlight or drawing. */
+  text: string
+  created_at: string
+  updated_at: string
+}
+
+export type BookMarkCreate = MarkShape & {
+  book_id: number
+  page: number
+  quote?: string
+  text?: string
+}
+
+export interface BookMarkUpdate {
+  text: string
+}
+
+/** Result of reading a book's PDF from disk. */
+export type PdfReadResult =
+  | { ok: true; data: Uint8Array; name: string }
+  | { ok: false; reason: 'none' | 'missing' | 'too-big' | 'unreadable'; name: string | null }
+
+export interface BookCreate {
+  title: string
+  author?: string
+  total_pages?: number
+  status?: BookStatus
+}
+
+export interface BookUpdate {
+  title?: string
+  author?: string
+  total_pages?: number
+  current_page?: number
+  status?: BookStatus
+}
+
+export type ExpenseCategory = 'food' | 'transport' | 'shopping' | 'bills' | 'health' | 'fun' | 'education' | 'other'
+export const EXPENSE_CATEGORIES: readonly ExpenseCategory[] = [
+  'food',
+  'transport',
+  'shopping',
+  'bills',
+  'health',
+  'fun',
+  'education',
+  'other'
+]
+
+export interface Expense {
+  id: number
+  date: string
+  /** In minor units (paise, cents). */
+  amount: number
+  category: ExpenseCategory
+  note: string
+  created_at: string
+}
+
+export interface ExpenseCreate {
+  date: string
+  amount: number
+  category: ExpenseCategory
+  note?: string
+}
+
+export interface Countdown {
+  id: number
+  title: string
+  date: string
+  /** Also shown on the Clock page. */
+  on_clock: boolean
+  created_at: string
+}
+
+export interface CountdownCreate {
+  title: string
+  date: string
+  on_clock?: boolean
+}
+
+export interface CountdownUpdate {
+  title?: string
+  date?: string
+  on_clock?: boolean
+}
+
+/* ---------- Sync folder ---------- */
+
+export interface SyncStatus {
+  /** The folder (e.g. inside OneDrive or Google Drive); null = sync is off. */
+  folder: string | null
+  last_sync: string | null
+  last_error: string | null
+  /** A copy of local data saved before another device's data replaced it. */
+  last_conflict: string | null
+}
 
 /* ---------- Progress ---------- */
 
@@ -149,6 +346,7 @@ export interface ProgressData {
   completions: TaskCompletion[]
   checkins: EventCheckin[]
   focus: FocusSession[]
+  habits: HabitCheck[]
 }
 
 /* ---------- Settings ---------- */
@@ -167,6 +365,7 @@ export type Locale =
 export type LanguageSetting = 'system' | Locale
 /** Minutes before an event starts; 'off' = no reminder. */
 export type EventReminder = 'off' | 0 | 5 | 10 | 15 | 30
+export type Currency = 'INR' | 'USD' | 'EUR' | 'GBP'
 
 export interface Settings {
   theme: ThemeSetting
@@ -185,6 +384,13 @@ export interface Settings {
   eventReminder: EventReminder
   /** Ask "Was it completed?" when an event ends. */
   eventCheckin: boolean
+  /** Sunday-evening notification with the week's numbers. */
+  weeklyReview: boolean
+  /** Ctrl+Shift+Space opens a small "add task" box from anywhere. */
+  quickAdd: boolean
+  currency: Currency
+  /** PDF reader: show two pages side by side, like an open book. */
+  pdfSpread: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -202,7 +408,11 @@ export const DEFAULT_SETTINGS: Settings = {
   shortBreakMinutes: 5,
   autoUpdate: true,
   eventReminder: 10,
-  eventCheckin: true
+  eventCheckin: true,
+  weeklyReview: true,
+  quickAdd: true,
+  currency: 'INR',
+  pdfSpread: false
 }
 
 /** Every allowed value of every setting. Used for IPC validation in main and by the settings UI. */
@@ -221,7 +431,11 @@ export const SETTING_VALUES: { [K in keyof Settings]: readonly Settings[K][] } =
   shortBreakMinutes: [5, 10],
   autoUpdate: [true, false],
   eventReminder: ['off', 0, 5, 10, 15, 30],
-  eventCheckin: [true, false]
+  eventCheckin: [true, false],
+  weeklyReview: [true, false],
+  quickAdd: [true, false],
+  currency: ['INR', 'USD', 'EUR', 'GBP'],
+  pdfSpread: [false, true]
 }
 
 /* ---------- Focus timer ---------- */
@@ -241,6 +455,8 @@ export interface TimerState {
   cycleCount: number
   /** ISO timestamp of the first start of the current session. */
   startedAt: string | null
+  /** The task this session is spent on (focus sessions only). */
+  taskId: number | null
 }
 
 export interface TimerFinished {
@@ -264,7 +480,7 @@ export interface UpdateStatus {
 
 export interface BackupData {
   app: 'paperboard'
-  version: 1 | 2 | 3 | 4
+  version: 1 | 2 | 3 | 4 | 5 | 6
   exported_at: string
   tasks: Task[]
   events: CalendarEvent[]
@@ -276,6 +492,15 @@ export interface BackupData {
   /** Progress history (version 4+). Older backups rebuild it from the tasks that are done. */
   task_completions: TaskCompletion[]
   event_checkins: EventCheckin[]
+  /** Mini apps (version 5+). */
+  habits: Habit[]
+  habit_checks: HabitCheck[]
+  journal: JournalEntry[]
+  books: Book[]
+  expenses: Expense[]
+  countdowns: Countdown[]
+  /** Highlights, drawings and notes in books' PDFs (version 6+). */
+  book_marks: BookMark[]
 }
 
 export interface BackupCounts {
@@ -314,7 +539,13 @@ export interface AppInfo {
   platform: string
 }
 
-export type Page = 'clock' | 'tasks' | 'calendar' | 'notes' | 'focus' | 'progress' | 'settings'
+/** The mini apps, opened from the Apps tab. */
+export type AppPage = 'habits' | 'journal' | 'reading' | 'expenses' | 'countdowns'
+export const APP_PAGES: readonly AppPage[] = ['habits', 'journal', 'reading', 'expenses', 'countdowns']
+
+/** The PDF reader is opened from the Reading list and belongs to the Apps tab. */
+export type Page =
+  'clock' | 'tasks' | 'calendar' | 'notes' | 'focus' | 'progress' | 'apps' | AppPage | 'reader' | 'settings'
 
 /* ---------- IPC contract ---------- */
 
@@ -323,9 +554,12 @@ export interface IpcContract {
   'tasks:list': { args: []; result: Task[] }
   'tasks:create': { args: [TaskCreate]; result: Task }
   'tasks:update': { args: [number, TaskUpdate]; result: Task }
-  'tasks:remove': { args: [number]; result: Task | null }
+  /** Deletes a task and its subtasks; returns everything removed (for Undo). */
+  'tasks:remove': { args: [number]; result: Task[] }
   'tasks:restore': { args: [Task[]]; result: Task[] }
   'tasks:clearCompleted': { args: []; result: Task[] }
+  /** Undo of ticking a repeating task: puts it back as it was and forgets that completion. */
+  'tasks:undoRepeat': { args: [Task[]]; result: Task[] }
 
   'events:list': { args: []; result: CalendarEvent[] }
   'events:create': { args: [EventCreate]; result: CalendarEvent }
@@ -350,6 +584,51 @@ export interface IpcContract {
 
   'focus:list': { args: [string]; result: FocusSession[] }
 
+  'habits:list': { args: []; result: Habit[] }
+  'habits:create': { args: [string]; result: Habit }
+  'habits:rename': { args: [number, string]; result: Habit }
+  'habits:remove': { args: [number]; result: HabitBundle | null }
+  'habits:restore': { args: [HabitBundle]; result: Habit }
+  'habits:checks': { args: [string]; result: HabitCheck[] }
+  'habits:set': { args: [number, string, boolean]; result: void }
+
+  'journal:get': { args: [string]; result: JournalEntry | null }
+  'journal:days': { args: []; result: JournalDay[] }
+  'journal:save': { args: [string, JournalUpdate]; result: JournalEntry | null }
+
+  'books:list': { args: []; result: Book[] }
+  'books:create': { args: [BookCreate]; result: Book }
+  'books:update': { args: [number, BookUpdate]; result: Book }
+  'books:remove': { args: [number]; result: BookBundle | null }
+  'books:restore': { args: [BookBundle[]]; result: Book[] }
+  /** Opens a file dialog. With a book id, links the chosen PDF to that book; without, adds a new book. */
+  'books:openPdf': { args: [number | null]; result: Book | null }
+  'books:readPdf': { args: [number]; result: PdfReadResult }
+  'books:unlinkPdf': { args: [number]; result: Book }
+  'marks:list': { args: [number]; result: BookMark[] }
+  'marks:create': { args: [BookMarkCreate]; result: BookMark }
+  'marks:update': { args: [number, BookMarkUpdate]; result: BookMark }
+  'marks:remove': { args: [number]; result: BookMark | null }
+  'marks:restore': { args: [BookMark[]]; result: BookMark[] }
+
+  'expenses:list': { args: []; result: Expense[] }
+  'expenses:create': { args: [ExpenseCreate]; result: Expense }
+  'expenses:remove': { args: [number]; result: Expense | null }
+  'expenses:restore': { args: [Expense[]]; result: Expense[] }
+
+  'countdowns:list': { args: []; result: Countdown[] }
+  'countdowns:create': { args: [CountdownCreate]; result: Countdown }
+  'countdowns:update': { args: [number, CountdownUpdate]; result: Countdown }
+  'countdowns:remove': { args: [number]; result: Countdown | null }
+  'countdowns:restore': { args: [Countdown[]]; result: Countdown[] }
+
+  'sync:status': { args: []; result: SyncStatus }
+  'sync:choose': { args: []; result: SyncStatus }
+  'sync:now': { args: []; result: SyncStatus }
+  'sync:stop': { args: []; result: SyncStatus }
+
+  'quick:close': { args: []; result: void }
+
   'checkins:list': { args: [string]; result: EventCheckin[] }
   'checkins:set': { args: [number, string, CheckinStatus | null]; result: EventCheckin | null }
   'progress:get': { args: [string, string]; result: ProgressData }
@@ -362,6 +641,7 @@ export interface IpcContract {
   'timer:reset': { args: []; result: TimerState }
   'timer:skip': { args: []; result: TimerState }
   'timer:setMode': { args: [FocusMode]; result: TimerState }
+  'timer:setTask': { args: [number | null]; result: TimerState }
 
   'data:export': { args: []; result: ExportResult }
   'data:import': { args: []; result: ImportResult }
@@ -395,6 +675,7 @@ export interface IpcEvents {
   'settings:changed': Settings
   'mini:open': boolean
   'update:status': UpdateStatus
+  'sync:status': SyncStatus
 }
 
 export type IpcEventName = keyof IpcEvents
@@ -408,9 +689,10 @@ export interface PaperboardApi {
     list(): Promise<Task[]>
     create(input: TaskCreate): Promise<Task>
     update(id: number, patch: TaskUpdate): Promise<Task>
-    remove(id: number): Promise<Task | null>
+    remove(id: number): Promise<Task[]>
     restore(tasks: Task[]): Promise<Task[]>
     clearCompleted(): Promise<Task[]>
+    undoRepeat(before: Task[]): Promise<Task[]>
   }
   events: {
     list(): Promise<CalendarEvent[]>
@@ -440,6 +722,62 @@ export interface PaperboardApi {
   focus: {
     list(sinceIso: string): Promise<FocusSession[]>
   }
+  habits: {
+    list(): Promise<Habit[]>
+    create(title: string): Promise<Habit>
+    rename(id: number, title: string): Promise<Habit>
+    remove(id: number): Promise<HabitBundle | null>
+    restore(bundle: HabitBundle): Promise<Habit>
+    /** Ticks on or after `sinceDate`. */
+    checks(sinceDate: string): Promise<HabitCheck[]>
+    set(id: number, date: string, done: boolean): Promise<void>
+  }
+  journal: {
+    get(date: string): Promise<JournalEntry | null>
+    days(): Promise<JournalDay[]>
+    /** Saves the entry for a date; an empty entry is deleted (returns null). */
+    save(date: string, patch: JournalUpdate): Promise<JournalEntry | null>
+  }
+  books: {
+    list(): Promise<Book[]>
+    create(input: BookCreate): Promise<Book>
+    update(id: number, patch: BookUpdate): Promise<Book>
+    remove(id: number): Promise<BookBundle | null>
+    restore(list: BookBundle[]): Promise<Book[]>
+    openPdf(bookId: number | null): Promise<Book | null>
+    readPdf(bookId: number): Promise<PdfReadResult>
+    unlinkPdf(bookId: number): Promise<Book>
+  }
+  marks: {
+    list(bookId: number): Promise<BookMark[]>
+    create(input: BookMarkCreate): Promise<BookMark>
+    update(id: number, patch: BookMarkUpdate): Promise<BookMark>
+    remove(id: number): Promise<BookMark | null>
+    restore(list: BookMark[]): Promise<BookMark[]>
+  }
+  expenses: {
+    list(): Promise<Expense[]>
+    create(input: ExpenseCreate): Promise<Expense>
+    remove(id: number): Promise<Expense | null>
+    restore(list: Expense[]): Promise<Expense[]>
+  }
+  countdowns: {
+    list(): Promise<Countdown[]>
+    create(input: CountdownCreate): Promise<Countdown>
+    update(id: number, patch: CountdownUpdate): Promise<Countdown>
+    remove(id: number): Promise<Countdown | null>
+    restore(list: Countdown[]): Promise<Countdown[]>
+  }
+  sync: {
+    status(): Promise<SyncStatus>
+    /** Asks for a folder and starts syncing to it. */
+    choose(): Promise<SyncStatus>
+    now(): Promise<SyncStatus>
+    stop(): Promise<SyncStatus>
+  }
+  quick: {
+    close(): Promise<void>
+  }
   checkins: {
     /** Answers for occurrences on or after `sinceDate` (YYYY-MM-DD). */
     list(sinceDate: string): Promise<EventCheckin[]>
@@ -460,6 +798,8 @@ export interface PaperboardApi {
     reset(): Promise<TimerState>
     skip(): Promise<TimerState>
     setMode(mode: FocusMode): Promise<TimerState>
+    /** The task the next focus session is spent on (null = none). */
+    setTask(taskId: number | null): Promise<TimerState>
   }
   data: {
     export(): Promise<ExportResult>

@@ -1,7 +1,8 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { makePdf } from './pdf-fixture'
 
 let app: ElectronApplication
 let page: Page
@@ -15,6 +16,7 @@ const PAGES = [
   { key: '4', id: 'notes', marker: 'New note' },
   { key: '5', id: 'focus', marker: 'Long break after 4 focus sessions' },
   { key: '6', id: 'progress', marker: 'Did these happen?' },
+  { key: '7', id: 'apps', marker: 'Small tools for every day. Like everything else, they stay on this computer.' },
   { key: ',', id: 'settings', marker: 'Keyboard shortcuts' }
 ] as const
 
@@ -305,4 +307,252 @@ test('links a Google Calendar address and shows its events read-only', async () 
   } finally {
     await app.evaluate(({ protocol }) => protocol.unhandle('https'))
   }
+})
+
+test('the Apps tab opens each mini app, and Esc goes back', async () => {
+  await blur()
+  await page.keyboard.press('7')
+  await expectOnlyPage('apps')
+  for (const id of ['habits', 'journal', 'reading', 'expenses', 'countdowns']) {
+    await page.getByTestId(`app-tile-${id}`).click()
+    await expectOnlyPage(id)
+    // The Apps tab stays marked while one of its apps is open.
+    await expect(page.locator('nav [aria-current]')).toHaveText(/Apps/)
+    await blur()
+    await page.keyboard.press('Escape')
+    await expectOnlyPage('apps')
+  }
+})
+
+test('a habit ticked today counts in Progress', async () => {
+  await page.getByTestId('app-tile-habits').click()
+  await expectOnlyPage('habits')
+  const input = page.getByLabel('Habit', { exact: true })
+  await input.fill('Stretch')
+  await input.press('Enter')
+  const row = page.getByTestId('habit-row').filter({ hasText: 'Stretch' })
+  await expect(row).toHaveCount(1)
+  const boxes = row.getByRole('checkbox')
+  await expect(boxes).toHaveCount(7)
+  await boxes.last().click()
+  await expect(boxes.last()).toBeChecked()
+  await expect(page.getByTestId('habits-today')).toContainText(/of \d+ done/)
+  await blur()
+  await page.keyboard.press('6')
+  await expectOnlyPage('progress')
+  await expect(page.locator('#page')).toContainText(/habits? ticked off/)
+})
+
+test('an expense adds to the month total', async () => {
+  await blur()
+  await page.keyboard.press('7')
+  await page.getByTestId('app-tile-expenses').click()
+  await expectOnlyPage('expenses')
+  await page.getByLabel('Amount').fill('120.50')
+  await page.getByLabel('Category').selectOption('food')
+  await page.getByLabel('Note (optional)').fill('Lunch')
+  await page.getByLabel('Note (optional)').press('Enter')
+  await expect(page.getByTestId('expense-row').filter({ hasText: 'Lunch' })).toHaveCount(1)
+  await expect(page.getByTestId('expenses-total')).toContainText('120.50')
+})
+
+test('a countdown shows on the Clock page', async () => {
+  await blur()
+  await page.keyboard.press('7')
+  await page.getByTestId('app-tile-countdowns').click()
+  await expectOnlyPage('countdowns')
+  const date = await page.evaluate(() => {
+    const d = new Date()
+    d.setDate(d.getDate() + 10)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  })
+  await page.getByLabel('Countdown name').fill('Exam')
+  await page.getByTestId('countdowns-page').getByLabel('Date').fill(date)
+  await page.getByLabel('Countdown name').press('Enter')
+  await expect(page.getByTestId('countdown-row').filter({ hasText: 'Exam' })).toContainText('10')
+  await blur()
+  await page.keyboard.press('1')
+  await expectOnlyPage('clock')
+  await expect(page.getByTestId('clock-countdown').filter({ hasText: 'Exam' })).toContainText('10 days left')
+})
+
+test('a journal page keeps its mood and text', async () => {
+  await blur()
+  await page.keyboard.press('7')
+  await page.getByTestId('app-tile-journal').click()
+  await expectOnlyPage('journal')
+  await page.getByRole('group', { name: 'How was the day?' }).getByRole('button', { name: /Good/ }).click()
+  await page.getByLabel('Journal text').fill('Wrote the e2e tests.')
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible()
+  await blur()
+  await page.keyboard.press('1')
+  await page.keyboard.press('7')
+  await page.getByTestId('app-tile-journal').click()
+  await expect(page.getByLabel('Journal text')).toHaveValue('Wrote the e2e tests.')
+  await expect(
+    page.getByRole('group', { name: 'How was the day?' }).getByRole('button', { name: /Good/ })
+  ).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('tasks get #tags, subtasks and a focus link', async () => {
+  await blur()
+  await page.keyboard.press('2')
+  await expectOnlyPage('tasks')
+  const input = page.getByLabel('Task title')
+  await input.fill('Plan the trip #travel')
+  await input.press('Enter')
+  const row = page.getByTestId('task-row').filter({ hasText: 'Plan the trip' })
+  await expect(row.getByTestId('tag-chip')).toHaveText('#travel')
+
+  await row.getByTestId('task-details').click()
+  const dialog = page.getByTestId('task-dialog')
+  await expect(dialog).toBeVisible()
+  const sub = dialog.getByPlaceholder('Add a subtask')
+  await sub.fill('Book tickets')
+  await sub.press('Enter')
+  await expect(dialog.getByRole('checkbox', { name: /Book tickets/ })).toHaveCount(1)
+  await dialog.getByRole('button', { name: 'Focus on this task' }).click()
+  await expectOnlyPage('focus')
+  await expect(page.getByTestId('focus-task')).toHaveValue(/\d+/)
+
+  await blur()
+  await page.keyboard.press('2')
+  await expectOnlyPage('tasks')
+  await expect(row).toContainText('0/1 subtasks')
+  await page.getByRole('group', { name: 'Show tasks with a tag' }).getByRole('button', { name: '#travel' }).click()
+  await expect(page.getByTestId('task-row')).toHaveCount(1)
+})
+
+test('the calendar has a week view', async () => {
+  await blur()
+  await page.keyboard.press('3')
+  await expectOnlyPage('calendar')
+  await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Week' }).click()
+  await expect(page.getByTestId('week-grid')).toBeVisible()
+  await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Month' }).click()
+  await expect(page.getByTestId('week-grid')).toHaveCount(0)
+})
+
+test('a PDF opens as a book, and its highlights, drawings and notes are kept', async () => {
+  test.setTimeout(90_000)
+  const file = join(userData, 'Sea Stories.pdf')
+  writeFileSync(
+    file,
+    makePdf([
+      ['Chapter One', 'The old man fished alone.'],
+      ['Chapter Two', 'The boy came to help him.'],
+      ['Chapter Three', 'The sea was calm that day.']
+    ])
+  )
+  // The file dialog answers with the test file.
+  await app.evaluate(({ dialog }, path) => {
+    dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [path] })) as typeof dialog.showOpenDialog
+  }, file)
+
+  await blur()
+  await page.keyboard.press('7')
+  await page.getByTestId('app-tile-reading').click()
+  await expectOnlyPage('reading')
+  await page.getByTestId('open-pdf').click()
+  await expectOnlyPage('reader')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sea Stories')
+  await expect(page.getByTestId('reader-page-count')).toHaveText('/ 3')
+  const pdfPage = page.getByTestId('pdf-page')
+  await expect(pdfPage).toHaveCount(1)
+  await expect(pdfPage.locator('.textLayer')).toContainText('Chapter One')
+  // The page really was drawn (not a blank canvas).
+  await expect
+    .poll(() =>
+      pdfPage.locator('canvas').evaluate((c: HTMLCanvasElement) => {
+        const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data
+        let dark = 0
+        for (let i = 0; i < d.length; i += 4) if (d[i]! < 128) dark++
+        return dark
+      })
+    )
+    .toBeGreaterThan(50)
+
+  // Turn the page.
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByTestId('reader-page-input')).toHaveValue('2')
+  await expect(pdfPage.locator('.textLayer')).toContainText('Chapter Two')
+
+  // Highlighter: select words, let go.
+  await page.keyboard.press('h')
+  const span = pdfPage.locator('.textLayer span', { hasText: 'The boy came to help him.' })
+  await span.evaluate((el) => {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    const sel = window.getSelection()!
+    sel.removeAllRanges()
+    sel.addRange(range)
+  })
+  await pdfPage.dispatchEvent('mouseup')
+  await expect(pdfPage.getByTestId('pdf-highlight')).toHaveCount(1)
+
+  // Pen: draw a line.
+  await page.keyboard.press('p')
+  const box = (await pdfPage.boundingBox())!
+  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.7)
+  await page.mouse.down()
+  for (let i = 1; i <= 10; i++) await page.mouse.move(box.x + box.width * (0.2 + i * 0.04), box.y + box.height * 0.7)
+  await page.mouse.up()
+  await expect(pdfPage.getByTestId('pdf-ink')).toHaveCount(1)
+
+  // Note: click on the page and write.
+  await page.keyboard.press('t')
+  await page.mouse.click(box.x + box.width * 0.8, box.y + box.height * 0.15)
+  const editor = page.getByTestId('mark-editor')
+  await expect(editor).toBeVisible()
+  await editor.getByRole('textbox').fill('Remember this page')
+  await editor.getByRole('button', { name: 'Done' }).click()
+  await expect(editor).toHaveCount(0)
+  await expect(pdfPage.getByTestId('pdf-note')).toHaveAttribute('aria-label', 'Note: Remember this page')
+
+  // The list of marks.
+  await page.keyboard.press('l')
+  await expect(page.getByTestId('marks-list').getByRole('button')).toHaveCount(3)
+  await expect(page.getByTestId('marks-list')).toContainText('The boy came to help him.')
+
+  // Zoom and the two-page book view.
+  await page.keyboard.press('0')
+  const fit = await page.getByTestId('reader-zoom').textContent()
+  await page.keyboard.press('+')
+  await expect(page.getByTestId('reader-zoom')).not.toHaveText(fit!)
+  await page.keyboard.press('0')
+  await expect(page.getByTestId('reader-zoom')).toHaveText(fit!)
+  await page.keyboard.press('b')
+  await expect(page.getByTestId('pdf-page')).toHaveCount(2)
+  await expect(page.getByTestId('reader-page-input')).toHaveValue('2–3')
+  await page.keyboard.press('b')
+  await expect(page.getByTestId('pdf-page')).toHaveCount(1)
+
+  // Everything is still there after reopening the book, which opens at the page it was left on.
+  await page.keyboard.press('Escape')
+  await expectOnlyPage('reading')
+  await expect(page.getByTestId('book-row').filter({ hasText: 'Sea Stories' })).toContainText('Sea Stories.pdf')
+  await page.getByTestId('book-row').filter({ hasText: 'Sea Stories' }).getByTestId('read-book').click()
+  await expectOnlyPage('reader')
+  await expect(page.getByTestId('reader-page-input')).toHaveValue('2')
+  await expect(page.getByTestId('pdf-highlight')).toHaveCount(1)
+  await expect(page.getByTestId('pdf-ink')).toHaveCount(1)
+  await expect(page.getByTestId('pdf-note')).toHaveCount(1)
+
+  // Eraser: click the drawing.
+  await page.keyboard.press('e')
+  const box2 = (await page.getByTestId('pdf-page').boundingBox())!
+  await page.mouse.click(box2.x + box2.width * 0.4, box2.y + box2.height * 0.7)
+  await expect(page.getByTestId('pdf-ink')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(page.getByTestId('pdf-ink')).toHaveCount(1)
+
+  // A moved file is reported, with a way to find it again.
+  await page.keyboard.press('Escape')
+  await expectOnlyPage('reading')
+  renameSync(file, `${file}.moved`)
+  await page.getByTestId('read-book').first().click()
+  await expect(page.getByRole('alert')).toContainText('The PDF is not where it was')
+  await expect(page.getByRole('button', { name: 'Find the file…' })).toBeVisible()
+  renameSync(`${file}.moved`, file)
+  await page.keyboard.press('Escape')
 })

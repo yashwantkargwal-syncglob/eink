@@ -7,9 +7,9 @@
 
 import { addDays, toISODate } from '@shared/date'
 import { createFormatter, type Translator } from '@shared/i18n'
-import { ALL_DAY_REMIND, atTime as at, occurrenceEnd } from '@shared/progress'
+import { ALL_DAY_REMIND, atTime as at, occurrenceEnd, summarize } from '@shared/progress'
 import { expandEvents } from '@shared/recurrence'
-import type { CalendarEvent, EventCheckin, Settings } from '@shared/types'
+import type { CalendarEvent, EventCheckin, ProgressData, Settings } from '@shared/types'
 import type { Repos } from './db'
 
 /** How long after its time a notification may still be shown (e.g. the app was started late). */
@@ -19,9 +19,11 @@ const ASK_GRACE_MS = 2 * 60 * 60_000
 /** At most this many notifications at once; the rest wait in Progress → "Did these happen?". */
 const MAX_PER_TICK = 4
 const SENT_KEY = '__reminders_sent'
+/** The weekly review comes on Sunday from this time until midnight. */
+export const REVIEW_TIME = '18:00'
 
 export interface ReminderNote {
-  kind: 'start' | 'checkin'
+  kind: 'start' | 'checkin' | 'review'
   /** Unique per event, occurrence date and kind. Each key is shown once. */
   key: string
   eventId: number
@@ -101,6 +103,46 @@ export function dueReminders(input: DueInput): ReminderNote[] {
   return out.sort((a, b) => a.at - b.at).map((x) => x.note)
 }
 
+/** Hours and minutes, like the Progress page. */
+function duration(tr: Translator, minutes: number): string {
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
+  return h > 0 ? tr.t('progress.hoursMinutes', { h, m }) : tr.t('progress.minutes', { m })
+}
+
+/**
+ * The Sunday-evening review of the last seven days (today included), or null when it is not
+ * Sunday evening or it was shown already.
+ */
+export function weeklyReview(
+  now: Date,
+  sent: ReadonlySet<string>,
+  data: (from: string, to: string) => ProgressData,
+  tr: Translator
+): ReminderNote | null {
+  if (now.getDay() !== 0) return null
+  const today = toISODate(now)
+  if (now.getTime() < at(today, REVIEW_TIME).getTime()) return null
+  const key = `review:${today}`
+  if (sent.has(key)) return null
+  const from = addDays(today, -6)
+  const s = summarize(data(from, today), from, today, today)
+  const parts = [
+    tr.tn('notify.reviewDone', s.total),
+    tr.t('notify.reviewFocus', { time: duration(tr, s.focusMinutes) })
+  ]
+  if (s.rate !== null) parts.push(tr.t('notify.reviewEvents', { pct: Math.round(s.rate * 100) }))
+  if (s.habitChecks > 0) parts.push(tr.tn('notify.reviewHabits', s.habitChecks))
+  return {
+    kind: 'review',
+    key,
+    eventId: 0,
+    date: today,
+    title: tr.t('notify.reviewTitle'),
+    body: `${parts.join(' · ')}. ${tr.t('notify.reviewOpen')}`
+  }
+}
+
 /** Runs the schedule every 30 seconds and remembers what was shown (across restarts). */
 export class EventReminders {
   private handle: ReturnType<typeof setInterval> | null = null
@@ -125,7 +167,7 @@ export class EventReminders {
   /** Shows what is due now. Returns the notes that were shown (for tests). */
   tick(): ReminderNote[] {
     const settings = this.repos.settings.getAll()
-    if (settings.eventReminder === 'off' && !settings.eventCheckin) return []
+    if (settings.eventReminder === 'off' && !settings.eventCheckin && !settings.weeklyReview) return []
     const now = this.clock()
     const stored = this.repos.settings.getRaw<Record<string, string>>(SENT_KEY) ?? {}
     const answered = new Set(
@@ -139,6 +181,15 @@ export class EventReminders {
       answered: (id, date) => answered.has(`${id}:${date}`),
       tr: this.tr()
     })
+    if (settings.weeklyReview) {
+      const review = weeklyReview(
+        now,
+        new Set(Object.keys(stored)),
+        (from, to) => this.repos.progress.get(from, to),
+        this.tr()
+      )
+      if (review) due.unshift(review)
+    }
     // Keys are kept for three days, which covers every window above.
     const keepFrom = addDays(toISODate(now), -3)
     const next: Record<string, string> = {}

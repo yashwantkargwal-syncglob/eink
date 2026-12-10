@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { addDays, parseISODate } from '@shared/date'
 import {
+  focusByTask,
   percentChange,
   periodRange,
   shiftPeriod,
@@ -27,7 +28,8 @@ const REVIEW_DAYS = 14
 const REVIEW_SHOWN = 8
 const CHART_HEIGHT = 160
 
-const EMPTY: ProgressData = { completions: [], checkins: [], focus: [] }
+const EMPTY: ProgressData = { completions: [], checkins: [], focus: [], habits: [] }
+const TOP_TASKS = 6
 
 function duration(i: I18n, minutes: number): string {
   const h = Math.floor(minutes / 60)
@@ -59,7 +61,13 @@ function DayChart({ days, today }: { days: DayStats[]; today: string }): React.J
   )
   const week = days.length <= 7
   const label = (d: DayStats): string =>
-    i.t('progress.dayAria', { date: i.fmt.shortDate(d.date, today), tasks: d.tasks, events: d.events, focus: d.focus })
+    i.t('progress.dayAria', {
+      date: i.fmt.shortDate(d.date, today),
+      tasks: d.tasks,
+      events: d.events,
+      focus: d.focus,
+      habits: d.habits
+    })
 
   return (
     <figure className="m-0" aria-label={i.t('progress.chartAria')}>
@@ -110,6 +118,9 @@ function DayChart({ days, today }: { days: DayStats[]; today: string }): React.J
                   <p>
                     {i.t('progress.legendFocus')}: <span className="tnum">{d.focus}</span>
                   </p>
+                  <p>
+                    {i.t('progress.legendHabits')}: <span className="tnum">{d.habits}</span>
+                  </p>
                 </div>
               )}
             </div>
@@ -140,6 +151,7 @@ function DayChart({ days, today }: { days: DayStats[]; today: string }): React.J
             <th scope="col">{i.t('progress.legendTasks')}</th>
             <th scope="col">{i.t('progress.legendEvents')}</th>
             <th scope="col">{i.t('progress.legendFocus')}</th>
+            <th scope="col">{i.t('progress.legendHabits')}</th>
           </tr>
         </thead>
         <tbody>
@@ -149,11 +161,49 @@ function DayChart({ days, today }: { days: DayStats[]; today: string }): React.J
               <td>{d.tasks}</td>
               <td>{d.events}</td>
               <td>{d.focus}</td>
+              <td>{d.habits}</td>
             </tr>
           ))}
         </tbody>
       </table>
     </figure>
+  )
+}
+
+/** Focus time per task as horizontal ink bars, each labelled with its time. */
+function TaskFocusList({ data, from, to }: { data: ProgressData; from: string; to: string }): React.JSX.Element {
+  const i = useI18n()
+  const list = useMemo(() => focusByTask(data, from, to), [data, from, to])
+  const shown = list.slice(0, TOP_TASKS)
+  const max = Math.max(1, ...shown.map((x) => x.minutes))
+  return (
+    <section>
+      <SectionTitle>{i.t('progress.byTask')}</SectionTitle>
+      {shown.length === 0 ? (
+        <p className="py-1 font-sans text-sm text-gray-3" data-testid="by-task-none">
+          {i.t('progress.byTaskNone')}
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {shown.map((x) => (
+            <li
+              key={`${x.task_id}:${x.title}`}
+              className="grid grid-cols-[minmax(8rem,14rem)_1fr_auto] items-center gap-3"
+              data-testid="by-task-row"
+            >
+              <span className="truncate text-sm">{x.title}</span>
+              <span className="h-4" aria-hidden="true">
+                <span className="block h-full bg-ink" style={{ width: `${(x.minutes / max) * 100}%`, minWidth: 2 }} />
+              </span>
+              <span className="tnum min-w-24 text-end font-sans text-sm">
+                {duration(i, x.minutes)}
+                <span className="ms-2 text-xs text-gray-3">{i.tn('progress.sessions', x.sessions)}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }
 
@@ -227,6 +277,7 @@ export function ProgressPage(): React.JSX.Element {
   const tasks = useData((s) => s.tasks)
   const answers = useData((s) => s.checkins)
   const focusToday = useData((s) => s.focusToday)
+  const habitChecks = useData((s) => s.habitChecks)
   const [period, setPeriod] = useState<Period>('week')
   const [anchor, setAnchor] = useState(today)
   const [data, setData] = useState<ProgressData>(EMPTY)
@@ -245,7 +296,7 @@ export function ProgressPage(): React.JSX.Element {
     return () => {
       live = false
     }
-  }, [lo, hi, tasks, answers, focusToday])
+  }, [lo, hi, tasks, answers, focusToday, habitChecks])
 
   const now = summarize(data, range.from, range.to, today)
   const before = summarize(data, prev.from, prev.to, today)
@@ -316,6 +367,7 @@ export function ProgressPage(): React.JSX.Element {
         </p>
         <p className="font-sans text-sm text-gray-3">
           {comparison} · {i.t('progress.focused', { time: duration(i, now.focusMinutes) })}
+          {now.habitChecks > 0 && ` · ${i.tn('progress.habitsDone', now.habitChecks)}`}
         </p>
       </div>
 
@@ -355,6 +407,8 @@ export function ProgressPage(): React.JSX.Element {
           </div>
         )}
       </section>
+
+      <TaskFocusList data={data} from={range.from} to={range.to} />
 
       <ReviewList today={today} />
     </div>

@@ -1,10 +1,11 @@
 import { formatCountdown } from '@shared/date'
-import type { Page } from '@shared/types'
+import { APP_PAGES, type AppPage, type Page } from '@shared/types'
 import { useCountdown, useNow } from '../hooks/useNow'
 import { useI18n } from '../i18n'
 import { useData } from '../store/data'
 import { dismissToast, navigate, useUi } from '../store/ui'
 import {
+  AppsIcon,
   CalendarIcon,
   ClockIcon,
   CloseIcon,
@@ -82,14 +83,19 @@ function TimerChip(): React.JSX.Element | null {
 export function StatusBar(): React.JSX.Element {
   const page = useUi((s) => s.page)
   const pageTurn = useData((s) => s.settings.pageTurn)
+  // In the PDF reader the status bar shows the book's title.
+  const readerBookId = useUi((s) => s.readerBookId)
+  const readerTitle = useData((s) =>
+    page === 'reader' ? s.books.find((b) => b.id === readerBookId)?.title : undefined
+  )
   const { t } = useI18n()
   return (
     <header className="grid h-12 shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b-2 border-ink bg-paper px-4">
       <div className="flex items-center">
         <StatusTime />
       </div>
-      <h1 className="text-base font-semibold tracking-wide" aria-live="polite">
-        {t(`page.${page}`)}
+      <h1 className="max-w-[40vw] truncate text-base font-semibold tracking-wide" aria-live="polite">
+        {page === 'reader' && readerTitle ? readerTitle : t(`page.${page}`)}
       </h1>
       <div className="flex items-center justify-end gap-2">
         <TimerChip />
@@ -111,29 +117,38 @@ export function StatusBar(): React.JSX.Element {
 
 /* ---------------- Tab bar ---------------- */
 
-const TABS: { page: Exclude<Page, 'settings'>; key: string; Icon: (p: { size?: number }) => React.JSX.Element }[] = [
+const TABS: {
+  page: Exclude<Page, 'settings' | AppPage>
+  key: string
+  Icon: (p: { size?: number }) => React.JSX.Element
+}[] = [
   { page: 'clock', key: '1', Icon: ClockIcon },
   { page: 'tasks', key: '2', Icon: TasksIcon },
   { page: 'calendar', key: '3', Icon: CalendarIcon },
   { page: 'notes', key: '4', Icon: NotesIcon },
   { page: 'focus', key: '5', Icon: FocusIcon },
-  { page: 'progress', key: '6', Icon: ProgressIcon }
+  { page: 'progress', key: '6', Icon: ProgressIcon },
+  { page: 'apps', key: '7', Icon: AppsIcon }
 ]
+
+/** The mini apps belong to the Apps tab. */
+/** Pages that belong to the Apps tab: the mini apps, and the PDF reader opened from Reading. */
+const isAppPage = (p: Page): boolean => p === 'reader' || (APP_PAGES as readonly Page[]).includes(p)
 
 export function TabBar(): React.JSX.Element {
   const page = useUi((s) => s.page)
   const pageTurn = useData((s) => s.settings.pageTurn)
   const { t } = useI18n()
   return (
-    <nav aria-label={t('tabs.label')} className="grid h-16 shrink-0 grid-cols-6 border-t-2 border-ink bg-paper">
+    <nav aria-label={t('tabs.label')} className="grid h-16 shrink-0 grid-cols-7 border-t-2 border-ink bg-paper">
       {TABS.map(({ page: p, key, Icon }, i) => {
-        const active = page === p
+        const active = page === p || (p === 'apps' && isAppPage(page))
         const label = t(`page.${p}`)
         return (
           <button
             key={p}
             type="button"
-            aria-current={active ? 'page' : undefined}
+            aria-current={page === p ? 'page' : active ? 'true' : undefined}
             title={`${label} (${key})`}
             onClick={() => navigate(p, pageTurn)}
             className={`flex cursor-pointer flex-col items-center justify-center gap-1 font-sans text-xs font-semibold ${

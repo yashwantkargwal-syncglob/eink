@@ -72,7 +72,9 @@ describe('summarize', () => {
         mode: 'focus',
         started_at: local('2026-12-09', '10:00'),
         ended_at: local('2026-12-09', '10:25'),
-        completed: true
+        completed: true,
+        task_id: null,
+        task_title: null
       },
       // a long pause: counts at most 60 minutes
       {
@@ -80,23 +82,30 @@ describe('summarize', () => {
         mode: 'focus',
         started_at: local('2026-12-09', '11:00'),
         ended_at: local('2026-12-09', '14:00'),
-        completed: true
+        completed: true,
+        task_id: null,
+        task_title: null
       },
       {
         id: 3,
         mode: 'short',
         started_at: local('2026-12-09', '10:25'),
         ended_at: local('2026-12-09', '10:30'),
-        completed: true
+        completed: true,
+        task_id: null,
+        task_title: null
       },
       {
         id: 4,
         mode: 'focus',
         started_at: local('2026-12-09', '15:00'),
         ended_at: local('2026-12-09', '15:05'),
-        completed: false
+        completed: false,
+        task_id: null,
+        task_title: null
       }
-    ]
+    ],
+    habits: []
   }
 
   it('counts per local day and in total', () => {
@@ -118,7 +127,7 @@ describe('summarize', () => {
 
   it('has no rate without answers', () => {
     expect(
-      summarize({ completions: [], checkins: [], focus: [] }, '2026-12-07', '2026-12-13', '2026-12-10').rate
+      summarize({ completions: [], checkins: [], focus: [], habits: [] }, '2026-12-07', '2026-12-13', '2026-12-10').rate
     ).toBeNull()
   })
 
@@ -142,7 +151,8 @@ describe('streak', () => {
     const data: ProgressData = {
       completions: [day('2026-12-07'), day('2026-12-08'), day('2026-12-09')],
       checkins: [{ event_id: 1, date: '2026-12-05', title: '', status: 'done', updated_at: '' }],
-      focus: []
+      focus: [],
+      habits: []
     }
     expect(streak(data, '2026-12-10')).toBe(3)
     expect(streak({ ...data, completions: [...data.completions, day('2026-12-10')] }, '2026-12-10')).toBe(4)
@@ -153,7 +163,8 @@ describe('streak', () => {
     const data: ProgressData = {
       completions: [],
       checkins: [{ event_id: 1, date: '2026-12-10', title: '', status: 'missed', updated_at: '' }],
-      focus: []
+      focus: [],
+      habits: []
     }
     expect(streak(data, '2026-12-10')).toBe(0)
   })
@@ -276,8 +287,8 @@ describe('progress in the database', () => {
 
   it('re-links the log on Undo instead of counting a task twice', () => {
     const a = repos.tasks.update(repos.tasks.create({ title: 'A' }).id, { done: true })
-    const removed = repos.tasks.remove(a.id)!
-    repos.tasks.restore([removed])
+    const removed = repos.tasks.remove(a.id)
+    repos.tasks.restore(removed)
     expect(repos.progress.get('2026-12-10', '2026-12-10').completions).toEqual([
       { task_id: a.id, title: 'A', done_at: clock.toISOString() }
     ])
@@ -323,7 +334,7 @@ describe('progress in the database', () => {
     const e = repos.events.create({ date: '2026-12-09', title: 'Talk' })
     repos.checkins.set(e.id, '2026-12-09', 'done')
     const b = backup(JSON.parse(JSON.stringify(repos.data.exportAll())))
-    expect(b.version).toBe(4)
+    expect(b.version).toBe(6)
     repos.data.clear()
     expect(repos.progress.get('2026-12-01', '2026-12-31').completions).toEqual([])
     repos.data.importAll(b)

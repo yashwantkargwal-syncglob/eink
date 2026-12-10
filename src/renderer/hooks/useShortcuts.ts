@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import type { Page } from '@shared/types'
+import { APP_PAGES, type Page } from '@shared/types'
 import { api } from '../lib/api'
 import { timer, useData } from '../store/data'
 import { closeSettings, navigate, requestFocus, useUi } from '../store/ui'
@@ -10,7 +10,8 @@ export const PAGE_KEYS: Record<string, Page> = {
   '3': 'calendar',
   '4': 'notes',
   '5': 'focus',
-  '6': 'progress'
+  '6': 'progress',
+  '7': 'apps'
 }
 
 function isTyping(target: EventTarget | null): boolean {
@@ -61,6 +62,14 @@ export function useShortcuts(): void {
           if (page === 'settings') {
             e.preventDefault()
             closeSettings(pageTurn)
+          } else if (page === 'reader') {
+            // Esc in the PDF reader goes back to the reading list.
+            e.preventDefault()
+            navigate('reading', pageTurn)
+          } else if ((APP_PAGES as readonly Page[]).includes(page)) {
+            // Esc in a mini app goes back to the Apps page.
+            e.preventDefault()
+            navigate('apps', pageTurn)
           }
           return
         case 'n':

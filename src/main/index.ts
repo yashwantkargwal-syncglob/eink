@@ -8,8 +8,10 @@ import { mainTranslator, mt, setMainLanguage } from './i18n'
 import { broadcast, importIcsFile, registerIpc, send } from './ipc'
 import { buildAppMenu } from './menu'
 import { MiniWindow } from './mini'
+import { QuickAdd } from './quick'
 import { EventReminders, type ReminderNote } from './reminders'
 import { CalendarSync, fetchCalendar } from './subscriptions'
+import { FolderSync } from './sync'
 import { applyThemeSource } from './theme'
 import { FocusTimer } from './timer'
 import { AppTray } from './tray'
@@ -36,6 +38,8 @@ let mini: MiniWindow | null = null
 let updater: Updater | null = null
 let calendarSync: CalendarSync | null = null
 let reminders: EventReminders | null = null
+let folderSync: FolderSync | null = null
+let quick: QuickAdd | null = null
 /** Notifications with buttons must stay referenced, or their events are lost to garbage collection. */
 const liveNotifications = new Set<Notification>()
 let quitting = false
@@ -67,6 +71,10 @@ function notify(title: string, body: string, onClick?: () => void): void {
 function showReminder(note: ReminderNote): void {
   if (!Notification.isSupported() || !opened) return
   const { repos } = opened
+  if (note.kind === 'review') {
+    notify(note.title, note.body, () => navigate('progress'))
+    return
+  }
   const ask = note.kind === 'checkin'
   const n = new Notification({
     title: note.title,
@@ -89,6 +97,7 @@ function showReminder(note: ReminderNote): void {
     try {
       repos.checkins.set(note.eventId, note.date, details.actionIndex === 0 ? 'done' : 'missed')
       broadcast('data:changed', null)
+      folderSync?.changed()
     } catch {
       /* the event was deleted meanwhile */
     }
@@ -102,11 +111,14 @@ function showReminder(note: ReminderNote): void {
   n.show()
 }
 
-/** Event reminders or "Was it completed?" questions are switched on. */
+/**
+ * Something needs the app running after its window is closed: event notifications, the weekly
+ * review or the quick-add shortcut (they all come from a running app).
+ */
 function notificationsOn(): boolean {
   if (!opened) return false
   const s = opened.repos.settings.getAll()
-  return s.eventReminder !== 'off' || s.eventCheckin
+  return s.eventReminder !== 'off' || s.eventCheckin || s.weeklyReview || s.quickAdd
 }
 
 function createWindow(db: OpenedDb): BrowserWindow {
@@ -176,6 +188,27 @@ function start(): void {
   const cs = new CalendarSync(repos, fetchCalendar, () => broadcast('data:changed', null))
   calendarSync = cs
 
+  // Sync folder: another computer's data replaces this one's, so everything reloads.
+  const fs = new FolderSync({
+    repos,
+    onImported: () => {
+      const s = repos.settings.getAll()
+      applyThemeSource(s.theme)
+      setMainLanguage(s.language)
+      t.settingsChanged()
+      q.setEnabled(s.quickAdd)
+      broadcast('settings:changed', s)
+      broadcast('data:changed', null)
+      void cs.syncAll()
+    },
+    onStatus: (status) => broadcast('sync:status', status)
+  })
+  folderSync = fs
+
+  const q = new QuickAdd({ repos, iconPath: appIcon })
+  quick = q
+  q.setEnabled(initial.quickAdd)
+
   const rebuildMenu = (): void =>
     buildAppMenu({
       navigate,
@@ -203,8 +236,11 @@ function start(): void {
     mini: m,
     updates: u,
     sync: cs,
+    folderSync: fs,
+    quick: q,
     onSettingsChanged: () => {
       const s = repos.settings.getAll()
+      q.setEnabled(s.quickAdd)
       applyThemeSource(s.theme)
       for (const w of [win, m.window()]) if (w) syncTitleBarOverlay(w)
       t.settingsChanged()
@@ -229,6 +265,7 @@ function start(): void {
     toggleTimer: () => t.toggle(),
     toggleMini: () => m.toggle(),
     isMiniOpen: () => m.isOpen(),
+    quickAdd: () => q.open(),
     hour12: () => repos.settings.getAll().hour12,
     quit: () => {
       quitting = true
@@ -243,6 +280,7 @@ function start(): void {
   })
   t.on('finished', (f) => {
     broadcast('timer:finished', f)
+    fs.changed() // a focus session was saved
     notify('Paperboard', mt(f.mode === 'focus' ? 'notify.focusDone' : 'notify.breakDone'), () => navigate('focus'))
   })
 
@@ -256,9 +294,11 @@ function start(): void {
   const r = new EventReminders(repos, mainTranslator, showReminder)
   reminders = r
   r.start()
+  fs.start()
   powerMonitor.on('resume', () => {
     t.resync()
     void cs.syncAll()
+    void fs.syncNow()
     r.tick()
   })
 }
@@ -281,6 +321,9 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   app.on('will-quit', () => {
+    folderSync?.flushOnQuit()
+    folderSync?.dispose()
+    quick?.dispose()
     updater?.dispose()
     calendarSync?.dispose()
     reminders?.dispose()

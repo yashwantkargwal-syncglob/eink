@@ -2,7 +2,18 @@ import { create } from 'zustand'
 import { addDays, startOfDayIso, toISODate } from '@shared/date'
 import {
   DEFAULT_SETTINGS,
+  type Book,
+  type BookCreate,
+  type BookUpdate,
   type CalendarEvent,
+  type Countdown,
+  type CountdownCreate,
+  type CountdownUpdate,
+  type Expense,
+  type ExpenseCreate,
+  type Habit,
+  type HabitCheck,
+  type SyncStatus,
   type CheckinStatus,
   type EditScope,
   type EventCheckin,
@@ -35,6 +46,13 @@ interface DataState {
   timer: TimerState
   fullscreen: boolean
   miniOpen: boolean
+  habits: Habit[]
+  /** Habit ticks of roughly the last year. */
+  habitChecks: HabitCheck[]
+  books: Book[]
+  expenses: Expense[]
+  countdowns: Countdown[]
+  sync: SyncStatus
 }
 
 const IDLE_TIMER: TimerState = {
@@ -44,7 +62,8 @@ const IDLE_TIMER: TimerState = {
   remainingMs: 25 * 60_000,
   durationMs: 25 * 60_000,
   cycleCount: 0,
-  startedAt: null
+  startedAt: null,
+  taskId: null
 }
 
 export const useData = create<DataState>(() => ({
@@ -58,7 +77,13 @@ export const useData = create<DataState>(() => ({
   focusToday: 0,
   timer: IDLE_TIMER,
   fullscreen: false,
-  miniOpen: false
+  miniOpen: false,
+  habits: [],
+  habitChecks: [],
+  books: [],
+  expenses: [],
+  countdowns: [],
+  sync: { folder: null, last_sync: null, last_error: null, last_conflict: null }
 }))
 
 const set = useData.setState
@@ -77,7 +102,13 @@ export async function loadAll(): Promise<void> {
       api.window.isFullScreen(),
       api.mini.isOpen(),
       api.subscriptions.list(),
-      api.checkins.list(addDays(toISODate(new Date()), -CHECKIN_DAYS))
+      api.checkins.list(addDays(toISODate(new Date()), -CHECKIN_DAYS)),
+      api.habits.list(),
+      api.habits.checks(addDays(toISODate(new Date()), -CHECKIN_DAYS)),
+      api.books.list(),
+      api.expenses.list(),
+      api.countdowns.list(),
+      api.sync.status()
     ])
   )
   if (!res) {
@@ -85,7 +116,25 @@ export async function loadAll(): Promise<void> {
     return
   }
   const [settings, tasks, events, notes, timer, fullscreen, miniOpen, subscriptions, checkins] = res
-  set({ settings, tasks, events, notes, timer, fullscreen, miniOpen, subscriptions, checkins, ready: true })
+  const [, , , , , , , , , habits, habitChecks, books, expenses, countdowns, sync] = res
+  set({
+    settings,
+    tasks,
+    events,
+    notes,
+    timer,
+    fullscreen,
+    miniOpen,
+    subscriptions,
+    checkins,
+    habits,
+    habitChecks,
+    books,
+    expenses,
+    countdowns,
+    sync,
+    ready: true
+  })
   await refreshFocusToday()
 }
 
@@ -108,6 +157,11 @@ export async function updateSettings(patch: Partial<Settings>): Promise<void> {
 
 const replaceTask = (t: Task): void => set((s) => ({ tasks: s.tasks.map((x) => (x.id === t.id ? t : x)) }))
 
+async function reloadTasks(): Promise<void> {
+  const list = await call(() => api.tasks.list())
+  if (list) set({ tasks: list })
+}
+
 export const tasks = {
   async create(input: TaskCreate): Promise<Task | undefined> {
     const t = await call(() => api.tasks.create(input), { save: true })
@@ -121,14 +175,35 @@ export const tasks = {
     if (t) replaceTask(t)
     else if (before) replaceTask(before)
   },
-  toggle(task: Task): Promise<void> {
-    return tasks.update(task.id, { done: !task.done })
+  async toggle(task: Task): Promise<void> {
+    if (task.done || !task.rrule) return tasks.update(task.id, { done: !task.done })
+    // A repeating task moves to its next date (and its subtasks are unticked) instead of being done.
+    const before = [task, ...get().tasks.filter((t) => t.parent_id === task.id)]
+    const t = await call(() => api.tasks.update(task.id, { done: true }), { save: true })
+    if (!t) return
+    await reloadTasks()
+    if (t.done) return // no further date: it is simply done
+    const { t: tr, fmt } = getI18n()
+    showToast(
+      tr('toast.taskRepeats', { date: fmt.relativeDay(t.due_date ?? toISODate(new Date()), toISODate(new Date())) }),
+      {
+        undo: () => {
+          void call(() => api.tasks.undoRepeat(before), { save: true }).then((r) => r && reloadTasks())
+        }
+      }
+    )
   },
   async remove(task: Task): Promise<void> {
     const removed = await call(() => api.tasks.remove(task.id), { save: true })
-    if (removed === undefined) return
-    set((s) => ({ tasks: s.tasks.filter((t) => t.id !== task.id) }))
-    showToast(getI18n().t('toast.deleted', { title: truncate(task.title) }), { undo: () => void tasks.restore([task]) })
+    if (removed === undefined || removed.length === 0) return
+    const ids = new Set(removed.map((t) => t.id))
+    set((s) => ({ tasks: s.tasks.filter((t) => !ids.has(t.id)) }))
+    const { t, tn } = getI18n()
+    const message =
+      removed.length > 1
+        ? tn('toast.deletedWithSubtasks', removed.length - 1, { title: truncate(task.title) })
+        : t('toast.deleted', { title: truncate(task.title) })
+    showToast(message, { undo: () => void tasks.restore(removed) })
   },
   async restore(list: Task[]): Promise<void> {
     const restored = await call(() => api.tasks.restore(list), { save: true })
@@ -139,7 +214,8 @@ export const tasks = {
   async clearCompleted(): Promise<void> {
     const removed = await call(() => api.tasks.clearCompleted(), { save: true })
     if (!removed || removed.length === 0) return
-    set((s) => ({ tasks: s.tasks.filter((t) => !t.done) }))
+    const ids = new Set(removed.map((t) => t.id))
+    set((s) => ({ tasks: s.tasks.filter((t) => !ids.has(t.id)) }))
     showToast(getI18n().tn('toast.cleared', removed.length), {
       undo: () => void tasks.restore(removed)
     })
@@ -251,7 +327,17 @@ export const subscriptions = {
 /* ---------------- notes ---------------- */
 
 const sortNotes = (list: Note[]): Note[] =>
-  [...list].sort((a, b) => (a.updated_at === b.updated_at ? b.id - a.id : a.updated_at < b.updated_at ? 1 : -1))
+  [...list].sort((a, b) =>
+    a.pinned !== b.pinned
+      ? a.pinned
+        ? -1
+        : 1
+      : a.updated_at === b.updated_at
+        ? b.id - a.id
+        : a.updated_at < b.updated_at
+          ? 1
+          : -1
+  )
 
 export const notes = {
   async create(): Promise<Note | undefined> {
@@ -292,7 +378,174 @@ export const timer = {
   toggle: async () => applyTimer(await call(() => api.timer.toggle())),
   reset: async () => applyTimer(await call(() => api.timer.reset())),
   skip: async () => applyTimer(await call(() => api.timer.skip())),
-  setMode: async (mode: FocusMode) => applyTimer(await call(() => api.timer.setMode(mode)))
+  setMode: async (mode: FocusMode) => applyTimer(await call(() => api.timer.setMode(mode))),
+  setTask: async (taskId: number | null) => applyTimer(await call(() => api.timer.setTask(taskId)))
+}
+
+/* ---------------- habits ---------------- */
+
+const sameCheck = (c: HabitCheck, id: number, date: string): boolean => c.habit_id === id && c.date === date
+
+export const habits = {
+  async create(title: string): Promise<boolean> {
+    const h = await call(() => api.habits.create(title), { save: true })
+    if (h) set((s) => ({ habits: [...s.habits, h] }))
+    return !!h
+  },
+  async rename(id: number, title: string): Promise<void> {
+    const h = await call(() => api.habits.rename(id, title), { save: true })
+    if (h) set((s) => ({ habits: s.habits.map((x) => (x.id === id ? h : x)) }))
+  },
+  async remove(habit: Habit): Promise<void> {
+    const bundle = await call(() => api.habits.remove(habit.id), { save: true })
+    if (!bundle) return
+    set((s) => ({
+      habits: s.habits.filter((h) => h.id !== habit.id),
+      habitChecks: s.habitChecks.filter((c) => c.habit_id !== habit.id)
+    }))
+    showToast(getI18n().t('toast.deleted', { title: truncate(habit.title) }), {
+      undo: () => {
+        void call(() => api.habits.restore(bundle), { save: true }).then(async (h) => {
+          if (!h) return
+          const checks = await call(() => api.habits.checks(addDays(toISODate(new Date()), -CHECKIN_DAYS)))
+          set((s) => ({
+            habits: [...s.habits, h].sort((a, b) => a.id - b.id),
+            ...(checks ? { habitChecks: checks } : {})
+          }))
+        })
+      }
+    })
+  },
+  /** Ticks a habit on a day, or unticks it. Applied instantly. */
+  async set(id: number, date: string, done: boolean): Promise<void> {
+    const prev = get().habitChecks
+    const others = prev.filter((c) => !sameCheck(c, id, date))
+    set({ habitChecks: done ? [...others, { habit_id: id, date }] : others })
+    const ok = await call(() => api.habits.set(id, date, done).then(() => true), { save: true })
+    if (!ok) set({ habitChecks: prev })
+  }
+}
+
+/* ---------------- reading list ---------------- */
+
+export const books = {
+  async create(input: BookCreate): Promise<boolean> {
+    const b = await call(() => api.books.create(input), { save: true })
+    if (b) set((s) => ({ books: [b, ...s.books] }))
+    return !!b
+  },
+  async update(id: number, patch: BookUpdate): Promise<Book | undefined> {
+    const b = await call(() => api.books.update(id, patch), { save: true })
+    if (b) set((s) => ({ books: [b, ...s.books.filter((x) => x.id !== id)] }))
+    return b
+  },
+  /**
+   * Opens a file dialog for a PDF. Without a book, adds the PDF as a new book; with one, links it
+   * (or finds a moved file again). Returns the book, or undefined if nothing was chosen.
+   */
+  async openPdf(bookId: number | null): Promise<Book | undefined> {
+    const b = await call(() => api.books.openPdf(bookId), { save: true })
+    if (b) set((s) => ({ books: [b, ...s.books.filter((x) => x.id !== b.id)] }))
+    return b ?? undefined
+  },
+  async unlinkPdf(bookId: number): Promise<void> {
+    const b = await call(() => api.books.unlinkPdf(bookId), { save: true })
+    if (b) set((s) => ({ books: s.books.map((x) => (x.id === b.id ? b : x)) }))
+  },
+  /** Saves the page the reader is on without moving the book to the top of the list. */
+  async setPage(id: number, page: number): Promise<void> {
+    const b = await call(() => api.books.update(id, { current_page: page }))
+    if (b) set((s) => ({ books: s.books.map((x) => (x.id === b.id ? b : x)) }))
+  },
+  async remove(book: Book): Promise<void> {
+    const removed = await call(() => api.books.remove(book.id), { save: true })
+    if (!removed) return
+    set((s) => ({ books: s.books.filter((b) => b.id !== book.id) }))
+    showToast(getI18n().t('toast.deleted', { title: truncate(book.title) }), {
+      undo: () => {
+        void call(() => api.books.restore([removed]), { save: true }).then((r) => {
+          if (r) set((s) => ({ books: [...s.books, ...r].sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1)) }))
+        })
+      }
+    })
+  }
+}
+
+/* ---------------- expenses ---------------- */
+
+const sortExpenses = (list: Expense[]): Expense[] =>
+  [...list].sort((a, b) => (a.date === b.date ? b.id - a.id : a.date < b.date ? 1 : -1))
+
+export const expenses = {
+  async create(input: ExpenseCreate): Promise<boolean> {
+    const e = await call(() => api.expenses.create(input), { save: true })
+    if (e) set((s) => ({ expenses: sortExpenses([e, ...s.expenses]) }))
+    return !!e
+  },
+  async remove(expense: Expense, label: string): Promise<void> {
+    const removed = await call(() => api.expenses.remove(expense.id), { save: true })
+    if (!removed) return
+    set((s) => ({ expenses: s.expenses.filter((e) => e.id !== expense.id) }))
+    showToast(getI18n().t('toast.deleted', { title: truncate(label) }), {
+      undo: () => {
+        void call(() => api.expenses.restore([removed]), { save: true }).then((r) => {
+          if (r) set((s) => ({ expenses: sortExpenses([...s.expenses, ...r]) }))
+        })
+      }
+    })
+  }
+}
+
+/* ---------------- countdowns ---------------- */
+
+const sortCountdowns = (list: Countdown[]): Countdown[] =>
+  [...list].sort((a, b) => (a.date === b.date ? a.id - b.id : a.date < b.date ? -1 : 1))
+
+export const countdowns = {
+  async create(input: CountdownCreate): Promise<boolean> {
+    const c = await call(() => api.countdowns.create(input), { save: true })
+    if (c) set((s) => ({ countdowns: sortCountdowns([...s.countdowns, c]) }))
+    return !!c
+  },
+  async update(id: number, patch: CountdownUpdate): Promise<void> {
+    const c = await call(() => api.countdowns.update(id, patch), { save: true })
+    if (c) set((s) => ({ countdowns: sortCountdowns(s.countdowns.map((x) => (x.id === id ? c : x))) }))
+  },
+  async remove(c: Countdown): Promise<void> {
+    const removed = await call(() => api.countdowns.remove(c.id), { save: true })
+    if (!removed) return
+    set((s) => ({ countdowns: s.countdowns.filter((x) => x.id !== c.id) }))
+    showToast(getI18n().t('toast.deleted', { title: truncate(c.title) }), {
+      undo: () => {
+        void call(() => api.countdowns.restore([removed]), { save: true }).then((r) => {
+          if (r) set((s) => ({ countdowns: sortCountdowns([...s.countdowns, ...r]) }))
+        })
+      }
+    })
+  }
+}
+
+/* ---------------- sync folder ---------------- */
+
+export const sync = {
+  async choose(): Promise<void> {
+    const st = await call(() => api.sync.choose())
+    if (st) set({ sync: st })
+  },
+  async now(): Promise<void> {
+    const st = await call(() => api.sync.now())
+    if (!st) return
+    set({ sync: st })
+    if (!st.last_error) showToast(getI18n().t('toast.synced'))
+  },
+  async stop(): Promise<void> {
+    const st = await call(() => api.sync.stop())
+    if (st) set({ sync: st })
+  }
+}
+
+export function setSyncState(st: SyncStatus): void {
+  set({ sync: st })
 }
 
 export function setTimerState(t: TimerState): void {

@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react'
-import { monthGrid, parseISODate } from '@shared/date'
-import { occurrenceEnd } from '@shared/progress'
-import { expandEvents } from '@shared/recurrence'
-import { sortTasks } from '@shared/tasks'
-import type { Occurrence } from '@shared/types'
-import { Checkbox, EmptyState, PriorityBars, SectionTitle } from '../components/Controls'
+import { addDays, monthGrid, parseISODate } from '@shared/date'
+import { occurrenceEnd, periodRange } from '@shared/progress'
+import { expandEvents, WEEKDAY_CODES } from '@shared/recurrence'
+import { sortTasks, titleWithoutTags } from '@shared/tasks'
+import type { Occurrence, Task } from '@shared/types'
+import { Checkbox, EmptyState, PriorityBars, SectionTitle, Segmented } from '../components/Controls'
 import { EventDialog, ScopeDialog, type EventDialogTarget } from '../components/EventDialog'
-import { ChevronLeft, ChevronRight, PinIcon, RepeatIcon, TrashIcon, UploadIcon } from '../components/Icons'
+import { ChevronLeft, ChevronRight, JournalIcon, PinIcon, RepeatIcon, TrashIcon, UploadIcon } from '../components/Icons'
 import { useNow, useToday } from '../hooks/useNow'
 import { useI18n } from '../i18n'
 import {
@@ -16,7 +16,7 @@ import {
   tasks as taskActions,
   useData
 } from '../store/data'
-import { refresh } from '../store/ui'
+import { openJournal, refresh } from '../store/ui'
 
 function AddEventForm({ date, onMore }: { date: string; onMore: () => void }): React.JSX.Element {
   const [time, setTime] = useState('')
@@ -79,6 +79,7 @@ function DayPanel({
 }): React.JSX.Element {
   const allTasks = useData((s) => s.tasks)
   const hour12 = useData((s) => s.settings.hour12)
+  const pageTurn = useData((s) => s.settings.pageTurn)
   const subs = useData((s) => s.subscriptions)
   const subNames = useMemo(() => new Map(subs.map((x) => [x.id, x.name])), [subs])
   const answers = useData((s) => s.checkins)
@@ -90,9 +91,23 @@ function DayPanel({
 
   return (
     <aside className="flex flex-col gap-6 border-s-2 border-ink ps-8" aria-label={t('calendar.selectedDay')}>
-      <div>
-        <p className="label-caps">{fmt.relativeDistance(date, today)}</p>
-        <h2 className="mt-1 text-2xl leading-tight font-semibold">{fmt.longDate(date)}</h2>
+      <div className="flex items-start gap-2">
+        <div className="me-auto">
+          <p className="label-caps">{fmt.relativeDistance(date, today)}</p>
+          <h2 className="mt-1 text-2xl leading-tight font-semibold">{fmt.longDate(date)}</h2>
+        </div>
+        {date <= today && (
+          <button
+            type="button"
+            className="btn btn-sm shrink-0"
+            onClick={() => openJournal(date, pageTurn)}
+            title={t('calendar.openJournal')}
+            data-testid="open-journal"
+          >
+            <JournalIcon size={16} />
+            {t('page.journal')}
+          </button>
+        )}
       </div>
 
       <section>
@@ -239,6 +254,101 @@ function DayPanel({
   )
 }
 
+type CalendarView = 'month' | 'week'
+
+/** Seven columns with each day's events and the tasks due that day. */
+function WeekGrid({
+  days,
+  today,
+  selected,
+  occurrences,
+  tasks,
+  onSelect,
+  onOpen
+}: {
+  days: string[]
+  today: string
+  selected: string
+  occurrences: Occurrence[]
+  tasks: Task[]
+  onSelect: (d: string) => void
+  onOpen: (o: Occurrence) => void
+}): React.JSX.Element {
+  const { t, fmt } = useI18n()
+  const hour12 = useData((s) => s.settings.hour12)
+  return (
+    <div className="grid grid-cols-7 border-s border-t border-gray-1" data-testid="week-grid">
+      {days.map((d) => {
+        const date = parseISODate(d)
+        const isToday = d === today
+        const isSelected = d === selected
+        const dayEvents = occurrences.filter((o) => o.date === d)
+        const dayTasks = tasks.filter((x) => x.due_date === d && !x.done)
+        return (
+          <div key={d} className="flex min-h-[22rem] min-w-0 flex-col border-e border-b border-gray-1">
+            <button
+              type="button"
+              aria-pressed={isSelected}
+              aria-current={isToday ? 'date' : undefined}
+              aria-label={fmt.longDate(d)}
+              onClick={() => onSelect(d)}
+              className={`flex cursor-pointer flex-col items-center border-b-2 border-ink py-1.5 ${
+                isToday ? 'bg-ink text-paper' : 'hover:bg-gray-1'
+              }`}
+              style={
+                isSelected
+                  ? { outline: `2px solid var(${isToday ? '--pb-paper' : '--pb-ink'})`, outlineOffset: '-5px' }
+                  : undefined
+              }
+            >
+              <span className="label-caps text-current">{fmt.weekdayName(WEEKDAY_CODES[date.getDay()]!, 'short')}</span>
+              <span className="tnum text-xl leading-tight font-semibold">{date.getDate()}</span>
+            </button>
+            <ul className="flex flex-col gap-1 p-1">
+              {dayEvents.map((o) => {
+                const linked = o.event.subscription_id !== null
+                const content = (
+                  <>
+                    <span className="tnum block font-sans text-[0.6875rem] text-gray-3">
+                      {o.event.time ? fmt.time(o.event.time, hour12) : t('common.allDay')}
+                    </span>
+                    <span className="line-clamp-3 text-sm leading-snug wrap-anywhere">{o.event.title}</span>
+                  </>
+                )
+                return (
+                  <li key={`${o.event.id}:${o.date}`}>
+                    {linked ? (
+                      <div className="border-s-2 border-ink px-1.5 py-0.5">{content}</div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="block w-full cursor-pointer border-s-2 border-ink px-1.5 py-0.5 text-start hover:bg-gray-1"
+                        onClick={() => onOpen(o)}
+                        aria-label={t('calendar.openEvent', { title: o.event.title })}
+                      >
+                        {content}
+                      </button>
+                    )}
+                  </li>
+                )
+              })}
+              {dayTasks.map((x) => (
+                <li key={`t${x.id}`} className="flex items-start gap-1 px-1 text-sm leading-snug text-gray-3">
+                  <span className="mt-1 inline-block h-2.5 w-2.5 shrink-0 border border-current" aria-hidden="true" />
+                  <span className="line-clamp-3 min-w-0 wrap-anywhere">
+                    <span className="sr-only">{t('calendar.tasksDue')}: </span>
+                    {titleWithoutTags(x.title)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 export function CalendarPage(): React.JSX.Element {
   const today = useToday()
   const weekStart = useData((s) => s.settings.weekStart)
@@ -247,13 +357,21 @@ export function CalendarPage(): React.JSX.Element {
   const allTasks = useData((s) => s.tasks)
   const { t, tn, fmt } = useI18n()
   const [selected, setSelected] = useState(today)
+  const [mode, setMode] = useState<CalendarView>('month')
   const [dialog, setDialog] = useState<EventDialogTarget | null>(null)
   const [view, setView] = useState(() => {
     const d = parseISODate(today)
     return { year: d.getFullYear(), month: d.getMonth() }
   })
 
-  const days = useMemo(() => monthGrid(view.year, view.month, weekStart), [view, weekStart])
+  const week = periodRange('week', selected, weekStart)
+  const days = useMemo(
+    () =>
+      mode === 'week'
+        ? Array.from({ length: 7 }, (_, k) => addDays(week.from, k))
+        : monthGrid(view.year, view.month, weekStart),
+    [mode, week.from, view, weekStart]
+  )
 
   // Every occurrence (repeating events expanded) visible in the grid, plus the selected day.
   const from = days[0] < selected ? days[0] : selected
@@ -272,8 +390,24 @@ export function CalendarPage(): React.JSX.Element {
   const partial = (): void => refresh(pageTurn === 'instant' ? 'instant' : 'partial')
 
   const shiftMonth = (delta: number): void => {
-    const d = new Date(view.year, view.month + delta, 1)
-    setView({ year: d.getFullYear(), month: d.getMonth() })
+    if (mode === 'week') {
+      const next = addDays(selected, 7 * delta)
+      const d = parseISODate(next)
+      setSelected(next)
+      setView({ year: d.getFullYear(), month: d.getMonth() })
+    } else {
+      const d = new Date(view.year, view.month + delta, 1)
+      setView({ year: d.getFullYear(), month: d.getMonth() })
+    }
+    partial()
+  }
+
+  const changeMode = (m: CalendarView): void => {
+    setMode(m)
+    if (m === 'month') {
+      const d = parseISODate(selected)
+      setView({ year: d.getFullYear(), month: d.getMonth() })
+    }
     partial()
   }
 
@@ -286,14 +420,31 @@ export function CalendarPage(): React.JSX.Element {
 
   const prefix = `${view.year}-${String(view.month + 1).padStart(2, '0')}`
   const monthTitle = fmt.monthName(view.month)
+  const weekTitle = `${fmt.dayMonth(week.from)} – ${fmt.dayMonth(week.to)}`
 
   return (
     <div className="mx-auto grid max-w-6xl grid-cols-[minmax(0,1.7fr)_minmax(300px,1fr)] gap-8 px-10 py-8">
       <section aria-label={t('calendar.monthLabel')}>
-        <div className="mb-4 flex items-center gap-2">
-          <h2 className="me-auto text-3xl font-semibold" aria-live="polite">
-            {monthTitle} <span className="tnum font-normal text-gray-3">{view.year}</span>
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <h2 className="me-auto text-3xl font-semibold" aria-live="polite" data-testid="calendar-title">
+            {mode === 'week' ? (
+              <span className="text-2xl">{weekTitle}</span>
+            ) : (
+              <>
+                {monthTitle} <span className="tnum font-normal text-gray-3">{view.year}</span>
+              </>
+            )}
           </h2>
+          <Segmented
+            label={t('calendar.viewLabel')}
+            value={mode}
+            size="sm"
+            options={[
+              { value: 'month', label: t('calendar.month') },
+              { value: 'week', label: t('calendar.week') }
+            ]}
+            onChange={changeMode}
+          />
           <button
             type="button"
             className="btn btn-sm w-11 px-0"
@@ -309,7 +460,7 @@ export function CalendarPage(): React.JSX.Element {
           <button
             type="button"
             className="btn btn-sm w-11 px-0"
-            aria-label={t('calendar.prevMonth')}
+            aria-label={t(mode === 'week' ? 'calendar.prevWeek' : 'calendar.prevMonth')}
             onClick={() => shiftMonth(-1)}
           >
             <ChevronLeft size={20} className="rtl:-scale-x-100" />
@@ -317,68 +468,82 @@ export function CalendarPage(): React.JSX.Element {
           <button
             type="button"
             className="btn btn-sm w-11 px-0"
-            aria-label={t('calendar.nextMonth')}
+            aria-label={t(mode === 'week' ? 'calendar.nextWeek' : 'calendar.nextMonth')}
             onClick={() => shiftMonth(1)}
           >
             <ChevronRight size={20} className="rtl:-scale-x-100" />
           </button>
         </div>
 
-        <div className="grid grid-cols-7 border-b-2 border-ink" aria-hidden="true">
-          {fmt.weekdayHeaders(weekStart).map((w) => (
-            <div key={w} className="label-caps py-2 text-center">
-              {w}
+        {mode === 'week' ? (
+          <WeekGrid
+            days={days}
+            today={today}
+            selected={selected}
+            occurrences={occurrences}
+            tasks={allTasks}
+            onSelect={setSelected}
+            onOpen={(o) => setDialog({ kind: 'edit', occurrence: o })}
+          />
+        ) : (
+          <>
+            <div className="grid grid-cols-7 border-b-2 border-ink" aria-hidden="true">
+              {fmt.weekdayHeaders(weekStart).map((w) => (
+                <div key={w} className="label-caps py-2 text-center">
+                  {w}
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
 
-        <div className="grid grid-cols-7" role="grid" aria-label={`${monthTitle} ${view.year}`}>
-          {days.map((d) => {
-            const inMonth = d.startsWith(prefix)
-            const isToday = d === today
-            const isSelected = d === selected
-            const total = dots.get(d) ?? 0
-            const count = Math.min(3, total)
-            const dayNum = Number(d.slice(8))
-            return (
-              <button
-                key={d}
-                type="button"
-                role="gridcell"
-                aria-selected={isSelected}
-                aria-current={isToday ? 'date' : undefined}
-                aria-label={`${fmt.longDate(d)}${total ? `, ${tn('calendar.items', total)}` : ''}`}
-                onClick={() => setSelected(d)}
-                onDoubleClick={() => setDialog({ kind: 'new', date: d })}
-                className={`relative flex h-[4.5rem] cursor-pointer flex-col items-start justify-between border-e border-b border-gray-1 p-2 text-start [&:nth-child(7n+1)]:border-s ${
-                  isToday
-                    ? 'bg-ink text-paper'
-                    : inMonth
-                      ? 'bg-paper hover:bg-gray-1'
-                      : 'bg-paper text-gray-2 hover:bg-gray-1'
-                }`}
-                style={
-                  isSelected
-                    ? {
-                        outline: '2px solid var(--pb-ink)',
-                        outlineOffset: isToday ? '-6px' : '-4px',
-                        ...(isToday ? { outlineColor: 'var(--pb-paper)' } : {})
-                      }
-                    : undefined
-                }
-              >
-                <span className={`tnum text-lg leading-none ${isToday || isSelected ? 'font-bold' : ''}`}>
-                  {dayNum}
-                </span>
-                <span className="flex h-2 gap-1" aria-hidden="true">
-                  {Array.from({ length: count }, (_, i) => (
-                    <span key={i} className={`h-1.5 w-1.5 ${isToday ? 'bg-paper' : 'bg-ink'}`} />
-                  ))}
-                </span>
-              </button>
-            )
-          })}
-        </div>
+            <div className="grid grid-cols-7" role="grid" aria-label={`${monthTitle} ${view.year}`}>
+              {days.map((d) => {
+                const inMonth = d.startsWith(prefix)
+                const isToday = d === today
+                const isSelected = d === selected
+                const total = dots.get(d) ?? 0
+                const count = Math.min(3, total)
+                const dayNum = Number(d.slice(8))
+                return (
+                  <button
+                    key={d}
+                    type="button"
+                    role="gridcell"
+                    aria-selected={isSelected}
+                    aria-current={isToday ? 'date' : undefined}
+                    aria-label={`${fmt.longDate(d)}${total ? `, ${tn('calendar.items', total)}` : ''}`}
+                    onClick={() => setSelected(d)}
+                    onDoubleClick={() => setDialog({ kind: 'new', date: d })}
+                    className={`relative flex h-[4.5rem] cursor-pointer flex-col items-start justify-between border-e border-b border-gray-1 p-2 text-start [&:nth-child(7n+1)]:border-s ${
+                      isToday
+                        ? 'bg-ink text-paper'
+                        : inMonth
+                          ? 'bg-paper hover:bg-gray-1'
+                          : 'bg-paper text-gray-2 hover:bg-gray-1'
+                    }`}
+                    style={
+                      isSelected
+                        ? {
+                            outline: '2px solid var(--pb-ink)',
+                            outlineOffset: isToday ? '-6px' : '-4px',
+                            ...(isToday ? { outlineColor: 'var(--pb-paper)' } : {})
+                          }
+                        : undefined
+                    }
+                  >
+                    <span className={`tnum text-lg leading-none ${isToday || isSelected ? 'font-bold' : ''}`}>
+                      {dayNum}
+                    </span>
+                    <span className="flex h-2 gap-1" aria-hidden="true">
+                      {Array.from({ length: count }, (_, i) => (
+                        <span key={i} className={`h-1.5 w-1.5 ${isToday ? 'bg-paper' : 'bg-ink'}`} />
+                      ))}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </>
+        )}
         {allEvents.length === 0 && allTasks.length === 0 && (
           <div className="mt-6">
             <EmptyState title={t('calendar.emptyTitle')}>{t('calendar.emptyHint')}</EmptyState>

@@ -6,7 +6,14 @@ import { Segmented, type SegmentOption } from '../components/Controls'
 import { useNow } from '../hooks/useNow'
 import { useI18n, type I18n } from '../i18n'
 import { api, call } from '../lib/api'
-import { events as eventActions, loadAll, subscriptions as subActions, updateSettings, useData } from '../store/data'
+import {
+  events as eventActions,
+  loadAll,
+  subscriptions as subActions,
+  sync as syncActions,
+  updateSettings,
+  useData
+} from '../store/data'
 import { showToast } from '../store/ui'
 
 function Group({ title, children }: { title: string; children: ReactNode }): React.JSX.Element {
@@ -226,6 +233,70 @@ function SubscriptionRow({ sub }: { sub: Subscription }): React.JSX.Element {
   )
 }
 
+/** Sync folder: a folder that OneDrive / Google Drive / Dropbox keeps the same on every computer. */
+function SyncGroup(): React.JSX.Element {
+  const { t, fmt } = useI18n()
+  const st = useData((s) => s.sync)
+  const now = useNow('minute')
+  const [busy, setBusy] = useState(false)
+  const run = async (fn: () => Promise<void>): Promise<void> => {
+    setBusy(true)
+    try {
+      await fn()
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Group title={t('settings.sync')}>
+      <Row
+        label={t('set.syncFolder')}
+        description={
+          st.folder ? (
+            <span className="flex flex-col">
+              <span className="break-all font-sans text-xs" data-testid="sync-folder">
+                {st.folder}
+              </span>
+              <span role="status" className={st.last_error ? 'font-semibold text-ink' : ''}>
+                {st.last_error
+                  ? t('sync.error', { message: st.last_error })
+                  : st.last_sync
+                    ? t('sync.last', { when: fmt.edited(st.last_sync, now) })
+                    : t('sync.never')}
+              </span>
+              {st.last_conflict && <span className="break-all">{t('sync.conflict', { file: st.last_conflict })}</span>}
+            </span>
+          ) : (
+            t('set.syncFolderDesc')
+          )
+        }
+      >
+        <div className="flex flex-col items-end gap-2">
+          <button
+            type="button"
+            className="btn btn-sm min-w-56"
+            disabled={busy}
+            onClick={() => void run(syncActions.choose)}
+          >
+            {st.folder ? t('sync.change') : t('sync.choose')}
+          </button>
+          {st.folder && (
+            <span className="flex gap-2">
+              <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void run(syncActions.now)}>
+                {t('sub.syncNow')}
+              </button>
+              <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void run(syncActions.stop)}>
+                {t('sync.stop')}
+              </button>
+            </span>
+          )}
+        </div>
+      </Row>
+      <p className="py-3 text-sm text-gray-3">{t('sync.how')}</p>
+    </Group>
+  )
+}
+
 function GoogleCalendarGroup(): React.JSX.Element {
   const { t } = useI18n()
   const subs = useData((s) => s.subscriptions)
@@ -403,14 +474,18 @@ export function SettingsPage(): React.JSX.Element {
   ] as const
 
   const shortcuts: [string, string][] = [
-    ['1 – 6', t('shortcut.pages')],
+    ['1 – 7', t('shortcut.pages')],
     [',', t('shortcut.settings')],
     ['Esc', t('shortcut.closeSettings')],
     ['N', t('shortcut.newTask')],
     ['M', t('shortcut.mini')],
+    ['Ctrl/⌘ + Shift + Space', t('shortcut.quickAdd')],
     ['Space', t('shortcut.space')],
     ['Ctrl/⌘ + F', t('shortcut.search')],
-    ['Enter / Esc', t('shortcut.edit')]
+    ['Enter / Esc', t('shortcut.edit')],
+    ['← / →', t('shortcut.readerPages')],
+    ['+ / − / 0', t('shortcut.readerZoom')],
+    ['V / H / P / T / E', t('shortcut.readerTools')]
   ]
 
   return (
@@ -560,6 +635,41 @@ export function SettingsPage(): React.JSX.Element {
         </Row>
       </Group>
 
+      <Group title={t('settings.apps')}>
+        <Row label={t('set.quickAdd')} description={t('set.quickAddDesc')}>
+          <SettingControl
+            name="quickAdd"
+            label={t('set.quickAdd')}
+            options={[
+              { value: true, label: t('common.on') },
+              { value: false, label: t('common.off') }
+            ]}
+          />
+        </Row>
+        <Row label={t('set.weeklyReview')} description={t('set.weeklyReviewDesc', { time: fmt.time('18:00', hour12) })}>
+          <SettingControl
+            name="weeklyReview"
+            label={t('set.weeklyReview')}
+            options={[
+              { value: true, label: t('common.on') },
+              { value: false, label: t('common.off') }
+            ]}
+          />
+        </Row>
+        <Row label={t('set.currency')} description={t('set.currencyDesc')}>
+          <SettingControl
+            name="currency"
+            label={t('set.currency')}
+            options={(['INR', 'USD', 'EUR', 'GBP'] as const).map((c) => ({
+              value: c,
+              label: `${fmt.currencySymbol(c)} ${c}`
+            }))}
+          />
+        </Row>
+      </Group>
+
+      <SyncGroup />
+
       <GoogleCalendarGroup />
 
       <Group title={t('settings.calendarData')}>
@@ -599,7 +709,7 @@ export function SettingsPage(): React.JSX.Element {
       <UpdatesGroup />
 
       <Group title={t('settings.shortcuts')}>
-        <dl className="grid grid-cols-[10rem_1fr] gap-y-0">
+        <dl className="grid grid-cols-[14rem_1fr] gap-y-0">
           {shortcuts.map(([k, d]) => (
             <div key={k} className="contents">
               <dt className="border-b border-gray-1 py-2.5">

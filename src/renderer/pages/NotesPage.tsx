@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Note } from '@shared/types'
 import { EmptyState } from '../components/Controls'
-import { PlusIcon, TrashIcon } from '../components/Icons'
+import { PlusIcon, PushPinIcon, SearchIcon, TrashIcon } from '../components/Icons'
 import { useNow } from '../hooks/useNow'
 import { useI18n } from '../i18n'
 import { notes as actions, useData } from '../store/data'
@@ -104,17 +104,28 @@ function NoteEditor({ note, onDeleted, focusTitle }: EditorProps): React.JSX.Ele
         <span className="tnum">
           {tn('notes.words', words)} · {t('notes.edited', { when: fmt.edited(note.updated_at, now) })}
         </span>
-        <button
-          type="button"
-          className="btn btn-sm"
-          onClick={async () => {
-            flush()
-            const ok = await actions.remove({ ...note, title, body })
-            if (ok) onDeleted()
-          }}
-        >
-          <TrashIcon size={16} /> {t('common.delete')}
-        </button>
+        <span className="flex gap-2">
+          <button
+            type="button"
+            className="btn btn-sm"
+            aria-pressed={note.pinned}
+            onClick={() => void actions.update(note.id, { pinned: !note.pinned })}
+            data-testid="note-pin"
+          >
+            <PushPinIcon size={16} /> {t(note.pinned ? 'notes.unpin' : 'notes.pin')}
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={async () => {
+              flush()
+              const ok = await actions.remove({ ...note, title, body })
+              if (ok) onDeleted()
+            }}
+          >
+            <TrashIcon size={16} /> {t('common.delete')}
+          </button>
+        </span>
       </footer>
     </section>
   )
@@ -124,8 +135,14 @@ export function NotesPage(): React.JSX.Element {
   const notes = useData((s) => s.notes)
   const [selectedId, setSelectedId] = useState<number | null>(() => notes[0]?.id ?? null)
   const [justCreated, setJustCreated] = useState<number | null>(null)
+  const [query, setQuery] = useState('')
   const selected = notes.find((n) => n.id === selectedId) ?? null
   const { t } = useI18n()
+  const q = query.trim().toLowerCase()
+  const shown = useMemo(
+    () => (q ? notes.filter((n) => n.title.toLowerCase().includes(q) || n.body.toLowerCase().includes(q)) : notes),
+    [notes, q]
+  )
 
   // If the selected note disappears (deleted), fall back to the most recent one.
   useEffect(() => {
@@ -134,6 +151,7 @@ export function NotesPage(): React.JSX.Element {
   }, [notes, selectedId])
 
   const create = async (): Promise<void> => {
+    setQuery('')
     const n = await actions.create()
     if (n) {
       setJustCreated(n.id)
@@ -144,14 +162,37 @@ export function NotesPage(): React.JSX.Element {
   return (
     <div className="mx-auto flex h-full max-w-6xl gap-8 px-10 py-8">
       <aside className="flex w-72 shrink-0 flex-col" aria-label={t('notes.listLabel')}>
-        <button type="button" className="btn btn-primary mb-4 w-full" onClick={() => void create()}>
+        <button type="button" className="btn btn-primary mb-3 w-full" onClick={() => void create()}>
           <PlusIcon size={18} /> {t('notes.new')}
         </button>
+        {notes.length > 0 && (
+          <label className="relative mb-3 flex items-center">
+            <span className="sr-only">{t('notes.searchLabel')}</span>
+            <SearchIcon size={18} className="pointer-events-none absolute start-3 text-gray-2" />
+            <input
+              type="search"
+              className="field h-9 min-h-9 w-full ps-9 font-sans text-sm"
+              placeholder={t('notes.searchPlaceholder')}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && query) {
+                  e.stopPropagation()
+                  setQuery('')
+                }
+              }}
+            />
+          </label>
+        )}
         {notes.length === 0 ? (
           <p className="text-sm text-gray-3">{t('notes.none')}</p>
+        ) : shown.length === 0 ? (
+          <p className="text-sm text-gray-3" data-testid="notes-no-match">
+            {t('notes.noMatch', { query })}
+          </p>
         ) : (
           <ul className="min-h-0 flex-1 overflow-y-auto border-t-2 border-ink">
-            {notes.map((n) => {
+            {shown.map((n) => {
               const active = n.id === selectedId
               return (
                 <li key={n.id}>
@@ -163,7 +204,15 @@ export function NotesPage(): React.JSX.Element {
                       active ? 'bg-ink text-paper' : 'hover:bg-gray-1'
                     }`}
                   >
-                    <span className="block truncate font-semibold">{n.title || t('common.untitled')}</span>
+                    <span className="flex items-center gap-1.5 font-semibold">
+                      {n.pinned && (
+                        <span className="shrink-0" title={t('notes.pinned')}>
+                          <PushPinIcon size={14} />
+                          <span className="sr-only">{t('notes.pinned')}</span>
+                        </span>
+                      )}
+                      <span className="truncate">{n.title || t('common.untitled')}</span>
+                    </span>
                     <span className={`block truncate text-sm ${active ? 'text-gray-1' : 'text-gray-3'}`}>
                       {firstLine(n.body) || t('notes.noText')}
                     </span>

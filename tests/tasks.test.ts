@@ -10,6 +10,8 @@ function task(p: Partial<Task> & { title: string }): Task {
     done: false,
     priority: 2 as Priority,
     due_date: null,
+    rrule: null,
+    parent_id: null,
     created_at: '2026-01-01T00:00:00.000Z',
     updated_at: '2026-01-01T00:00:00.000Z',
     ...p

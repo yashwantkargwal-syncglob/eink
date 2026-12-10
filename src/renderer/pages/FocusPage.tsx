@@ -1,4 +1,6 @@
+import { useMemo } from 'react'
 import { formatCountdown } from '@shared/date'
+import { sortTasks, titleWithoutTags } from '@shared/tasks'
 import type { FocusMode } from '@shared/types'
 import { Segmented } from '../components/Controls'
 import { useCountdown } from '../hooks/useNow'
@@ -11,7 +13,7 @@ const MODE_NOTE = { focus: 'focus.noteFocus', short: 'focus.short', long: 'focus
 >
 
 const TICKS = 60
-const RING_SIZE = 'clamp(200px, calc(100vh - 420px), 300px)'
+const RING_SIZE = 'clamp(180px, calc(100vh - 470px), 300px)'
 
 function Ring({ fraction, children }: { fraction: number; children: React.ReactNode }): React.JSX.Element {
   const done = Math.round(Math.min(1, Math.max(0, fraction)) * TICKS)
@@ -47,6 +49,35 @@ function Ring({ fraction, children }: { fraction: number; children: React.ReactN
   )
 }
 
+/** "Working on": the task the focus sessions count towards (shown in Progress). */
+function TaskPicker(): React.JSX.Element {
+  const i = useI18n()
+  const taskId = useData((s) => s.timer.taskId)
+  const all = useData((s) => s.tasks)
+  const options = useMemo(
+    () => sortTasks(all.filter((x) => x.parent_id === null && (!x.done || x.id === taskId))),
+    [all, taskId]
+  )
+  return (
+    <label className="flex items-center gap-2 font-sans text-sm">
+      <span className="text-gray-3">{i.t('focus.workingOn')}</span>
+      <select
+        className="field h-9 min-h-9 w-72 max-w-[50vw]"
+        value={taskId ?? ''}
+        onChange={(e) => void timerActions.setTask(e.target.value ? Number(e.target.value) : null)}
+        data-testid="focus-task"
+      >
+        <option value="">{i.t('focus.noTask')}</option>
+        {options.map((x) => (
+          <option key={x.id} value={x.id}>
+            {titleWithoutTags(x.title)}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
 export function FocusPage(): React.JSX.Element {
   const t = useData((s) => s.timer)
   const focusToday = useData((s) => s.focusToday)
@@ -73,12 +104,13 @@ export function FocusPage(): React.JSX.Element {
         options={modes}
         onChange={(m) => void timerActions.setMode(m)}
       />
+      <TaskPicker />
 
       <Ring fraction={fraction}>
         <span className="label-caps">{i.t(MODE_NOTE[t.mode])}</span>
         <span
           className="tnum mt-1 leading-none font-semibold tracking-tight"
-          style={{ fontSize: 'clamp(2.75rem, calc((100vh - 420px) / 4.4), 4.25rem)' }}
+          style={{ fontSize: 'clamp(2.5rem, calc((100vh - 470px) / 4.4), 4.25rem)' }}
           role="timer"
           aria-live="off"
           aria-label={i.t('focus.remaining', { time: formatCountdown(remaining) })}

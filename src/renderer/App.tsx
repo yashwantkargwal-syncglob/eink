@@ -4,7 +4,14 @@ import { PaperGrain, RefreshOverlay, StatusBar, TabBar, TitleBar, ToastHost } fr
 import { useAppearance } from './hooks/useAppearance'
 import { useShortcuts } from './hooks/useShortcuts'
 import { api } from './lib/api'
+import { AppsPage } from './pages/AppsPage'
 import { CalendarPage } from './pages/CalendarPage'
+import { CountdownsPage } from './pages/CountdownsPage'
+import { ExpensesPage } from './pages/ExpensesPage'
+import { HabitsPage } from './pages/HabitsPage'
+import { JournalPage } from './pages/JournalPage'
+import { ReaderPage } from './pages/ReaderPage'
+import { ReadingPage } from './pages/ReadingPage'
 import { ClockPage } from './pages/ClockPage'
 import { FocusPage } from './pages/FocusPage'
 import { NotesPage } from './pages/NotesPage'
@@ -17,6 +24,7 @@ import {
   setFullscreenState,
   setMiniOpen,
   setSettingsState,
+  setSyncState,
   setTimerState,
   useData
 } from './store/data'
@@ -36,6 +44,20 @@ function renderPage(page: Page): React.JSX.Element {
       return <FocusPage />
     case 'progress':
       return <ProgressPage />
+    case 'apps':
+      return <AppsPage />
+    case 'habits':
+      return <HabitsPage />
+    case 'journal':
+      return <JournalPage />
+    case 'reading':
+      return <ReadingPage />
+    case 'reader':
+      return <ReaderPage />
+    case 'expenses':
+      return <ExpensesPage />
+    case 'countdowns':
+      return <CountdownsPage />
     case 'settings':
       return <SettingsPage />
   }
@@ -82,7 +104,8 @@ export function App(): React.JSX.Element | null {
       api.on('app:navigate', (p) => navigate(p, useData.getState().settings.pageTurn)),
       api.on('data:changed', () => void loadAll()),
       api.on('settings:changed', (s) => setSettingsState(s)),
-      api.on('mini:open', (open) => setMiniOpen(open))
+      api.on('mini:open', (open) => setMiniOpen(open)),
+      api.on('sync:status', (st) => setSyncState(st))
     ]
     return () => offs.forEach((off) => off())
   }, [])

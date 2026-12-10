@@ -20,6 +20,10 @@ interface UiState {
   pendingSaves: number
   /** Bumped to ask a page to focus an input (e.g. N = new task). */
   focusRequest: { target: 'task-input' | 'task-search'; nonce: number } | null
+  /** The day the Journal opens at (set by "Open journal" in the Calendar). */
+  journalDate: string | null
+  /** The book open in the PDF reader. */
+  readerBookId: number | null
 }
 
 export const useUi = create<UiState>(() => ({
@@ -28,7 +32,9 @@ export const useUi = create<UiState>(() => ({
   overlay: null,
   toast: null,
   pendingSaves: 0,
-  focusRequest: null
+  focusRequest: null,
+  journalDate: null,
+  readerBookId: null
 }))
 
 /* ------------------------------------------------------------------
@@ -93,6 +99,18 @@ export function closeSettings(mode: PageTurn): void {
   const { page, previousPage } = useUi.getState()
   if (page !== 'settings') return
   navigate(previousPage === 'settings' ? 'clock' : previousPage, mode)
+}
+
+/** Opens the Journal at a date. */
+export function openJournal(date: string, mode: PageTurn): void {
+  useUi.setState({ journalDate: date })
+  navigate('journal', mode)
+}
+
+/** Opens a book's PDF in the reader. */
+export function openReader(bookId: number, mode: PageTurn): void {
+  useUi.setState({ readerBookId: bookId })
+  navigate('reader', mode)
 }
 
 export function requestFocus(target: 'task-input' | 'task-search'): void {

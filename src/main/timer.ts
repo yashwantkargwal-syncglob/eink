@@ -28,15 +28,16 @@ export class FocusTimer extends EventEmitter<TimerEvents> {
     private readonly now: () => number = Date.now
   ) {
     super()
-    this.state = this.idleState('focus', 0)
+    this.state = this.idleState('focus', 0, null)
     const saved = repos.settings.getRaw<TimerState>(STORAGE_KEY)
     if (saved && isTimerState(saved)) {
-      this.state = saved
+      // Saved by a version without tasks: no task.
+      this.state = { ...saved, taskId: saved.taskId ?? null }
       if (saved.status === 'running' && saved.endsAt !== null && saved.endsAt <= this.now()) {
         // Ended while the app was closed: record it, but do not notify.
         this.complete(false)
       } else if (saved.status === 'idle') {
-        this.state = this.idleState(saved.mode, saved.cycleCount)
+        this.state = this.idleState(saved.mode, saved.cycleCount, this.state.taskId)
       }
     }
     this.schedule()
@@ -91,6 +92,18 @@ export class FocusTimer extends EventEmitter<TimerEvents> {
     return this.commit()
   }
 
+  /** Chooses the task the focus sessions are spent on. It stays chosen until changed. */
+  setTask(taskId: number | null): TimerState {
+    if (taskId === this.state.taskId) return this.get()
+    this.state = { ...this.state, taskId }
+    return this.commit()
+  }
+
+  /** Forgets the task if it was deleted. */
+  taskRemoved(taskIds: readonly number[]): void {
+    if (this.state.taskId !== null && taskIds.includes(this.state.taskId)) this.setTask(null)
+  }
+
   /** Call when focus/break lengths change in settings. Only an idle timer picks up the new length. */
   settingsChanged(): void {
     if (this.state.status !== 'idle') return
@@ -115,9 +128,25 @@ export class FocusTimer extends EventEmitter<TimerEvents> {
 
   /* ---------------- internals ---------------- */
 
-  private idleState(mode: FocusMode, cycleCount: number): TimerState {
+  private idleState(mode: FocusMode, cycleCount: number, taskId: number | null = this.state.taskId): TimerState {
     const durationMs = durationFor(mode, this.repos.settings.getAll())
-    return { mode, status: 'idle', endsAt: null, remainingMs: durationMs, durationMs, cycleCount, startedAt: null }
+    return {
+      mode,
+      status: 'idle',
+      endsAt: null,
+      remainingMs: durationMs,
+      durationMs,
+      cycleCount,
+      startedAt: null,
+      taskId
+    }
+  }
+
+  /** The task a focus session counts towards (breaks count towards none). */
+  private sessionTask(): { task_id: number | null; task_title: string | null } {
+    const s = this.state
+    const task = s.mode === 'focus' && s.taskId !== null ? this.repos.tasks.get(s.taskId) : null
+    return task ? { task_id: task.id, task_title: task.title } : { task_id: null, task_title: null }
   }
 
   private complete(notify: boolean): void {
@@ -127,7 +156,8 @@ export class FocusTimer extends EventEmitter<TimerEvents> {
       mode: s.mode,
       started_at: s.startedAt ?? new Date(endedAt - s.durationMs).toISOString(),
       ended_at: new Date(endedAt).toISOString(),
-      completed: true
+      completed: true,
+      ...this.sessionTask()
     })
     let cycle = s.cycleCount
     let next: FocusMode
@@ -151,7 +181,8 @@ export class FocusTimer extends EventEmitter<TimerEvents> {
       mode: s.mode,
       started_at: s.startedAt,
       ended_at: new Date(this.now()).toISOString(),
-      completed: false
+      completed: false,
+      ...this.sessionTask()
     })
   }
 
@@ -183,6 +214,7 @@ function isTimerState(v: unknown): v is TimerState {
     typeof o.durationMs === 'number' &&
     typeof o.cycleCount === 'number' &&
     (o.endsAt === null || typeof o.endsAt === 'number') &&
-    (o.startedAt === null || typeof o.startedAt === 'string')
+    (o.startedAt === null || typeof o.startedAt === 'string') &&
+    (o.taskId === undefined || o.taskId === null || typeof o.taskId === 'number')
   )
 }

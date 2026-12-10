@@ -387,3 +387,106 @@ input[type='radio'].box:checked {
   background-position: 0 0;
   padding-top: 0;
 }
+
+/* ------------------------------------------------------------------
+   PDF reader. Pages are shown in grayscale on the paper colour (and
+   inverted in the night theme), so a book looks like the rest of the app.
+   ------------------------------------------------------------------ */
+.pdf-page {
+  background: var(--pb-paper);
+  outline: 1px solid var(--pb-gray-2);
+}
+.pdf-canvas {
+  filter: grayscale(1);
+  mix-blend-mode: multiply;
+}
+:root[data-theme='night'] .pdf-canvas {
+  filter: grayscale(1) invert(0.89);
+  mix-blend-mode: normal;
+}
+.pdf-highlight {
+  fill: var(--pb-ink);
+  fill-opacity: 0.2;
+}
+.pdf-highlight.is-active {
+  fill-opacity: 0.32;
+}
+.pdf-ink {
+  fill: none;
+  stroke: var(--pb-ink);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pdf-comment-dot {
+  fill: var(--pb-ink);
+}
+.pdf-eraser-cursor {
+  cursor: crosshair;
+}
+/* The pen and note tools draw on the page; the eraser and note tools must not start a text selection. */
+[data-tool='pen'] .textLayer,
+[data-tool='note'] .textLayer,
+[data-tool='eraser'] .textLayer {
+  user-select: none;
+}
+
+/* PDF.js text layer: invisible words placed over the page so they can be selected. */
+.textLayer {
+  position: absolute;
+  text-align: initial;
+  inset: 0;
+  overflow: clip;
+  opacity: 1;
+  line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: var(--pb-ink);
+  z-index: 0;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+.textLayer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+.textLayer > :not(.markedContent),
+.textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+.textLayer .markedContent {
+  display: contents;
+}
+.textLayer span[role='img'] {
+  user-select: none;
+  cursor: default;
+}
+.textLayer ::selection {
+  background: color-mix(in srgb, var(--pb-ink) 30%, transparent);
+  color: transparent;
+}
+.textLayer br::selection {
+  background: transparent;
+}
+.textLayer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  user-select: none;
+}
+.textLayer.selecting .endOfContent {
+  top: 0;
+}

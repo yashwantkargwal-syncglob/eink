@@ -58,7 +58,7 @@ describe('tasks repository', () => {
   it('removes and restores with the same id', () => {
     const t = repos.tasks.create({ title: 'Undo me', priority: 3 })
     const removed = repos.tasks.remove(t.id)
-    expect(removed).toEqual(t)
+    expect(removed).toEqual([t])
     expect(repos.tasks.list()).toHaveLength(0)
     repos.tasks.restore([t])
     expect(repos.tasks.get(t.id)).toEqual(t)
@@ -202,13 +202,17 @@ describe('focus sessions', () => {
       mode: 'focus',
       started_at: '2026-12-08T09:00:00.000Z',
       ended_at: '2026-12-08T09:25:00.000Z',
-      completed: true
+      completed: true,
+      task_id: null,
+      task_title: null
     })
     repos.focus.add({
       mode: 'focus',
       started_at: '2026-12-09T09:00:00.000Z',
       ended_at: '2026-12-09T09:25:00.000Z',
-      completed: true
+      completed: true,
+      task_id: null,
+      task_title: null
     })
     const list = repos.focus.list('2026-12-09T00:00:00.000Z')
     expect(list).toHaveLength(1)

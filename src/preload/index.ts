@@ -13,7 +13,8 @@ const EVENTS: readonly IpcEventName[] = [
   'data:changed',
   'settings:changed',
   'mini:open',
-  'update:status'
+  'update:status',
+  'sync:status'
 ]
 
 const api: PaperboardApi = {
@@ -24,7 +25,8 @@ const api: PaperboardApi = {
     update: (id, patch) => invoke('tasks:update', id, patch),
     remove: (id) => invoke('tasks:remove', id),
     restore: (tasks) => invoke('tasks:restore', tasks),
-    clearCompleted: () => invoke('tasks:clearCompleted')
+    clearCompleted: () => invoke('tasks:clearCompleted'),
+    undoRepeat: (before) => invoke('tasks:undoRepeat', before)
   },
   events: {
     list: () => invoke('events:list'),
@@ -53,6 +55,59 @@ const api: PaperboardApi = {
   focus: {
     list: (sinceIso) => invoke('focus:list', sinceIso)
   },
+  habits: {
+    list: () => invoke('habits:list'),
+    create: (title) => invoke('habits:create', title),
+    rename: (id, title) => invoke('habits:rename', id, title),
+    remove: (id) => invoke('habits:remove', id),
+    restore: (bundle) => invoke('habits:restore', bundle),
+    checks: (since) => invoke('habits:checks', since),
+    set: (id, date, done) => invoke('habits:set', id, date, done)
+  },
+  journal: {
+    get: (date) => invoke('journal:get', date),
+    days: () => invoke('journal:days'),
+    save: (date, patch) => invoke('journal:save', date, patch)
+  },
+  books: {
+    list: () => invoke('books:list'),
+    create: (input) => invoke('books:create', input),
+    update: (id, patch) => invoke('books:update', id, patch),
+    remove: (id) => invoke('books:remove', id),
+    restore: (list) => invoke('books:restore', list),
+    openPdf: (bookId) => invoke('books:openPdf', bookId),
+    readPdf: (bookId) => invoke('books:readPdf', bookId),
+    unlinkPdf: (bookId) => invoke('books:unlinkPdf', bookId)
+  },
+  marks: {
+    list: (bookId) => invoke('marks:list', bookId),
+    create: (input) => invoke('marks:create', input),
+    update: (id, patch) => invoke('marks:update', id, patch),
+    remove: (id) => invoke('marks:remove', id),
+    restore: (list) => invoke('marks:restore', list)
+  },
+  expenses: {
+    list: () => invoke('expenses:list'),
+    create: (input) => invoke('expenses:create', input),
+    remove: (id) => invoke('expenses:remove', id),
+    restore: (list) => invoke('expenses:restore', list)
+  },
+  countdowns: {
+    list: () => invoke('countdowns:list'),
+    create: (input) => invoke('countdowns:create', input),
+    update: (id, patch) => invoke('countdowns:update', id, patch),
+    remove: (id) => invoke('countdowns:remove', id),
+    restore: (list) => invoke('countdowns:restore', list)
+  },
+  sync: {
+    status: () => invoke('sync:status'),
+    choose: () => invoke('sync:choose'),
+    now: () => invoke('sync:now'),
+    stop: () => invoke('sync:stop')
+  },
+  quick: {
+    close: () => invoke('quick:close')
+  },
   checkins: {
     list: (sinceDate) => invoke('checkins:list', sinceDate),
     set: (eventId, date, status) => invoke('checkins:set', eventId, date, status)
@@ -69,7 +124,8 @@ const api: PaperboardApi = {
     toggle: () => invoke('timer:toggle'),
     reset: () => invoke('timer:reset'),
     skip: () => invoke('timer:skip'),
-    setMode: (mode) => invoke('timer:setMode', mode)
+    setMode: (mode) => invoke('timer:setMode', mode),
+    setTask: (taskId) => invoke('timer:setTask', taskId)
   },
   data: {
     export: () => invoke('data:export'),

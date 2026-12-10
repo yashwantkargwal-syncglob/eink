@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { toISODate } from '@shared/date'
+import { diffDays, toISODate } from '@shared/date'
 import { expandEvents } from '@shared/recurrence'
 import { upNext } from '@shared/tasks'
 import { AnalogClock } from '../components/AnalogClock'
@@ -126,6 +126,50 @@ function TodayPanel({ today }: { today: string }): React.JSX.Element {
   )
 }
 
+/** Countdowns marked "Show on Clock", the next three. */
+function CountdownList({ today }: { today: string }): React.JSX.Element | null {
+  const all = useData((s) => s.countdowns)
+  const pageTurn = useData((s) => s.settings.pageTurn)
+  const { t, tn, fmt } = useI18n()
+  const list = useMemo(() => all.filter((c) => c.on_clock && c.date >= today).slice(0, 3), [all, today])
+  if (list.length === 0) return null
+  return (
+    <section aria-label={t('page.countdowns')}>
+      <SectionTitle
+        aside={
+          <button
+            type="button"
+            className="cursor-pointer underline underline-offset-2 hover:no-underline"
+            onClick={() => navigate('countdowns', pageTurn)}
+          >
+            {t('clock.allCountdowns')}
+          </button>
+        }
+      >
+        {t('page.countdowns')}
+      </SectionTitle>
+      <ul>
+        {list.map((c) => {
+          const n = diffDays(today, c.date)
+          return (
+            <li
+              key={c.id}
+              className="flex min-h-11 items-center gap-4 border-b border-gray-1"
+              data-testid="clock-countdown"
+            >
+              <span className="tnum w-24 shrink-0 font-sans text-sm font-semibold">
+                {n === 0 ? t('common.today') : tn('countdowns.daysLeft', n)}
+              </span>
+              <span className="min-w-0 flex-1 truncate">{c.title}</span>
+              <span className="shrink-0 font-sans text-xs text-gray-3">{fmt.shortDate(c.date, today)}</span>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+
 function QuoteBlock({ today }: { today: string }): React.JSX.Element {
   const q = quoteOfTheDay(new Date(`${today}T12:00:00`))
   return (
@@ -146,6 +190,7 @@ export function ClockPage(): React.JSX.Element {
       <div className="flex flex-col gap-8">
         <UpNext today={today} />
         <TodayPanel today={today} />
+        <CountdownList today={today} />
         <QuoteBlock today={today} />
       </div>
     </div>

@@ -4,7 +4,8 @@ An e-ink style desktop dashboard for Windows, macOS and Linux. It looks and beha
 e-paper: grayscale only, square corners, no animations, and a short ink → paper flash when you
 turn the page.
 
-Five pages: **Clock**, **Tasks**, **Calendar**, **Notes** and **Focus** (Pomodoro), plus **Settings**.
+Seven tabs: **Clock**, **Tasks**, **Calendar**, **Notes**, **Focus** (Pomodoro), **Progress** and
+**Apps** (Habits, Journal, Reading with a PDF reader, Expenses, Countdowns), plus **Settings**.
 Everything is stored locally in SQLite. Nothing is sent over the network, and the fonts are bundled,
 so the app works fully offline.
 
@@ -32,6 +33,33 @@ Also included:
 - **8 typefaces:** Serif (Literata), Sans (Inter), Mono (IBM Plex Mono), Handwriting (Kalam, also
   for Hindi/Marathi), Book (EB Garamond), Typewriter (Courier Prime), Easy to read (Atkinson
   Hyperlegible) and Rounded (Nunito). All bundled, so they work offline.
+- **Apps tab (`7`)**, small tools that count in Progress:
+  - **Habits:** a week grid of daily habits, with the current and best streak.
+  - **Journal:** one page a day with "How was the day?" (mood 1–5). The Calendar opens any day's page.
+  - **Reading:** books you are reading, want to read and have finished, with pages read and left.
+  - **Expenses:** spending by day and category, the month's total compared with last month, in ₹, $, € or £.
+  - **Countdowns:** days left until a date, optionally shown on the Clock page.
+- **PDF reader:** open a PDF from your computer as a book (Reading → _Open a PDF…_). Its path is
+  remembered, and it opens at the page you left it on. You can:
+  - turn pages, zoom (`+` `−`, `Ctrl` + wheel, `0` fits the page) and show two pages side by side
+    like a book;
+  - highlight words with the highlighter (or drag a box on scanned pages without text);
+  - draw with the pen, put notes on the page, write a comment on any highlight or drawing, and
+    erase with Undo.
+
+  A side list shows every mark in the book. Marks are kept in Paperboard's database (and backups),
+  not written into the PDF file.
+
+- **Tasks:** repeating tasks ("every Monday": ticking one moves it to its next date), subtasks,
+  `#tags` in the title with a tag filter, and _Focus on this task_. Focus sessions are saved with
+  the task, and Progress shows the time spent per task.
+- **Notes:** search, and pinned notes at the top.
+- **Calendar:** month and week view.
+- **Quick add:** `Ctrl/Cmd + Shift + Space` opens a small "add a task" box from anywhere, while
+  Paperboard runs (also in the tray).
+- **Weekly review:** a notification with the week's numbers on Sunday evening.
+- **Sync folder:** choose a folder that OneDrive, Google Drive or Dropbox keeps in sync, and two
+  computers share the same data (see [Sync folder](#sync-folder)).
 - **Mini clock:** a small always-on-top window with the time, the focus timer and the next event (`M`).
 - **Auto-update** from GitHub Releases in the installed app, and GitHub Actions for CI and releases.
 
@@ -96,17 +124,47 @@ Schema changes go through the versioned migrations in `src/main/db/migrations.ts
 
 ## Keyboard shortcuts
 
-| Key            | Action                                         |
-| -------------- | ---------------------------------------------- |
-| `1` – `6`      | Clock, Tasks, Calendar, Notes, Focus, Progress |
-| `,`            | Open settings                                  |
-| `Esc`          | Close settings or a dialog                     |
-| `N`            | New task (opens Tasks and focuses the input)   |
-| `M`            | Open / close the mini clock                    |
-| `Space`        | Start / pause the timer (on Focus)             |
-| `Ctrl/Cmd + F` | Search tasks                                   |
+| Key                        | Action                                               |
+| -------------------------- | ---------------------------------------------------- |
+| `1` – `7`                  | Clock, Tasks, Calendar, Notes, Focus, Progress, Apps |
+| `,`                        | Open settings                                        |
+| `Esc`                      | Close settings or a dialog; in an app, back to Apps  |
+| `N`                        | New task (opens Tasks and focuses the input)         |
+| `M`                        | Open / close the mini clock                          |
+| `Ctrl/Cmd + Shift + Space` | Quick add a task, from anywhere                      |
+| `Space`                    | Start / pause the timer (on Focus)                   |
+| `Ctrl/Cmd + F`             | Search tasks                                         |
+
+In the PDF reader:
+
+| Key                     | Action                                           |
+| ----------------------- | ------------------------------------------------ |
+| `←` `→` / `PgUp` `PgDn` | Previous / next page (or two pages in book view) |
+| `Home` / `End`          | First / last page                                |
+| `+` `−` / `0`           | Zoom in / out, fit the page                      |
+| `V` `H` `P` `T` `E`     | Select, highlighter, pen, note, eraser           |
+| `B`                     | Two pages side by side, like a book              |
+| `L`                     | List of highlights and notes                     |
+| `Esc`                   | Close a note; back to the reading list           |
 
 Shortcuts are ignored while you type in a text field (except `Ctrl/Cmd + F`).
+
+## Sync folder
+
+**Settings → Sync between computers** keeps your data in a file, `Paperboard-sync.json`, in a folder you
+choose. Pick a folder that OneDrive, Google Drive or Dropbox syncs, and choose the same folder on
+your other computer.
+
+- Paperboard writes the file a few seconds after each change, and when it quits.
+- It looks for changes from the other computer every minute, when it starts, and when the computer
+  wakes up.
+- **The last computer to save wins.** There is no merging. If this computer had changes that were
+  not synced yet when the other computer's data arrives, they are first saved as
+  `Paperboard-conflict-<computer>-<time>.json` in the same folder. You can import that file from
+  **Settings → Data → Import** if you need it.
+- Don't use both computers at the same moment.
+- A PDF's location is remembered per path. On the other computer the reader asks you to
+  _Find the file…_ unless the PDF is at the same path there.
 
 ## Languages (i18n)
 
@@ -207,8 +265,11 @@ macOS auto-update needs a signed app, so it is switched off there until you add 
 
 |                               | Before | After  |
 | ----------------------------- | ------ | ------ |
-| Windows installer (NSIS, x64) | 130 MB | 108 MB |
-| Installed size                | 378 MB | 293 MB |
+| Windows installer (NSIS, x64) | 130 MB | 112 MB |
+| Installed size                | 378 MB | 311 MB |
+
+The current size includes the extra fonts, the mini apps and the PDF reader (PDF.js with its
+character maps, standard fonts and image decoders, about 5 MB, loaded only when a book is opened).
 
 What was removed, all in [electron-builder.yml](electron-builder.yml):
 
@@ -239,13 +300,18 @@ src/
     mini.ts      Always-on-top mini clock window
     updater.ts   Auto-update through electron-updater
     i18n.ts      Language for tray, menus, dialogs and notifications
-    reminders.ts Event reminders and "Was it completed?" notifications
+    reminders.ts Event reminders, "Was it completed?" and the weekly review
+    sync.ts      Sync folder (write, read the other computer's changes, conflict copies)
+    quick.ts     Ctrl+Shift+Space quick-add window
   preload/       contextBridge: typed window.api (no Node in the renderer)
   renderer/      React UI
-    pages/       Clock, Tasks, Calendar, Notes, Focus, Progress, Settings
+    pages/       Clock, Tasks, Calendar, Notes, Focus, Progress, Apps (Habits, Journal, Reading,
+                 Expenses, Countdowns), Reader (PDF), Settings
+    lib/pdf.ts   PDF.js, loaded only when a book is opened (its fonts, maps and decoders are bundled)
     components/  Shell (title/status/tab bar, flash overlay, toast), controls, analog clock,
                  dialogs (event editor, custom repeat, "this / following / all")
     MiniApp.tsx  The mini clock window (same page, loaded with #mini)
+    QuickApp.tsx The quick-add box (loaded with #quick)
     i18n.ts      useI18n() hook
     hooks/       Ticking time, shortcuts, theme
     store/       zustand stores and actions
@@ -257,6 +323,8 @@ src/
     i18n.ts      Translator, plurals, Intl date formatting, repeat-rule descriptions
     recurrence.ts  RRULE parsing and expansion, Google-style presets, series splitting
     ics.ts       .ics import and export
+    habits.ts    Habit streaks
+    pdf-pages.ts Book view (spreads), zoom steps and the geometry of highlights and drawings
 tests/           Vitest unit tests
 e2e/             Playwright Electron smoke test
 ```
@@ -329,7 +397,12 @@ If the app shows "could not open its database" or an error mentioning `NODE_MODU
 - The quote of the day is in English in every language.
 - Translations were not reviewed by native speakers (see Languages). Some grammar is kept neutral on
   purpose, e.g. Urdu ordinals use one gender ("پہلے") for every weekday.
-- Event notifications need the app running (open or in the tray); they do not start the app.
+- Event notifications, quick add and the weekly review need the app running (open or in the tray);
+  they do not start the app.
+- The sync folder replaces data instead of merging it (see [Sync folder](#sync-folder)).
+- The PDF reader shows PDFs in grayscale, like the rest of the app. It cannot open password-protected
+  PDFs, and its highlights, drawings and notes stay in Paperboard: they are not saved into the PDF
+  file, so other PDF readers do not show them.
 - The date and time inputs use the system's native pickers, whose pop-ups follow the OS style.
 - Closing the window quits the app on Windows and Linux, unless the focus timer is running or event
   notifications are switched on; then it keeps running in the tray (quit from the tray menu). On

@@ -23,7 +23,7 @@ import ur from './locales/ur.json'
 import { diffDays, parseISODate, toISODate } from './date'
 import { DATE_NAMES, type DateNames } from './locale-dates'
 import { tryParseRRule, WEEKDAY_CODES, type Weekday } from './recurrence'
-import type { LanguageSetting, Locale } from './types'
+import type { Currency, LanguageSetting, Locale } from './types'
 
 export type MessageKey = keyof typeof en
 type PluralOf<K> = K extends `${infer B}.other` ? B : never
@@ -165,6 +165,21 @@ export interface Formatter {
   relativeDistance(iso: string, today: string): string
   due(due: string | null, done: boolean, today: string): { label: string; overdue: boolean } | null
   edited(iso: string, now: Date): string
+  /** An amount in minor units (paise, cents), e.g. "₹1,240.50". */
+  money(minor: number, currency: Currency): string
+  /** The currency symbol, e.g. "₹". */
+  currencySymbol(currency: Currency): string
+}
+
+/** Every supported currency has two decimals. */
+export const MINOR_PER_UNIT = 100
+
+/** "1,240.5" → 124050 minor units; null if it is not a positive amount. */
+export function parseAmount(input: string): number | null {
+  const clean = input.replace(/[\s,_']/g, '').replace(/^[^\d.]+/, '')
+  if (!/^\d+(\.\d{0,2})?$|^\.\d{1,2}$/.test(clean)) return null
+  const n = Math.round(Number(clean) * MINOR_PER_UNIT)
+  return Number.isSafeInteger(n) && n > 0 ? n : null
 }
 
 /** A Sunday, used to get weekday names from Intl. */
@@ -179,6 +194,16 @@ export function createFormatter(tr: Translator): Formatter {
     if (!f) {
       f = new Intl.DateTimeFormat(tag, opts)
       cache.set(key, f)
+    }
+    return f
+  }
+  const nfCache = new Map<string, Intl.NumberFormat>()
+  const nf = (currency: Currency, display: 'symbol' | 'narrowSymbol' = 'narrowSymbol'): Intl.NumberFormat => {
+    const key = `${currency}|${display}`
+    let f = nfCache.get(key)
+    if (!f) {
+      f = new Intl.NumberFormat(tag, { style: 'currency', currency, currencyDisplay: display })
+      nfCache.set(key, f)
     }
     return f
   }
@@ -269,6 +294,16 @@ export function createFormatter(tr: Translator): Formatter {
       const hours = Math.floor(min / 60)
       if (hours < 24 && toISODate(then) === toISODate(now)) return t('edited.hoursAgo', { count: hours })
       return f.shortDate(toISODate(then), toISODate(now))
+    },
+    money(minor, currency) {
+      return nf(currency).format(minor / MINOR_PER_UNIT)
+    },
+    currencySymbol(currency) {
+      return (
+        nf(currency)
+          .formatToParts(0)
+          .find((p) => p.type === 'currency')?.value ?? currency
+      )
     }
   }
   if (names) Object.assign(f, namedDateMethods(names))
