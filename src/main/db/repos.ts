@@ -110,7 +110,8 @@ function shapeJson(m: MarkShape): string {
   return JSON.stringify({ at: m.at })
 }
 
-interface ExpenseRow extends Omit<Expense, 'category'> {
+interface ExpenseRow extends Omit<Expense, 'category' | 'kind'> {
+  kind: string
   category: string
 }
 
@@ -169,7 +170,11 @@ const toBook = (r: BookRow): Book => ({
   status: (BOOK_STATUSES as readonly string[]).includes(r.status) ? (r.status as BookStatus) : 'want'
 })
 
-const toExpense = (r: ExpenseRow): Expense => ({ ...r, category: r.category as ExpenseCategory })
+const toExpense = (r: ExpenseRow): Expense => ({
+  ...r,
+  kind: r.kind === 'income' ? 'income' : 'expense',
+  category: r.category as ExpenseCategory
+})
 
 const toCountdown = (r: CountdownRow): Countdown => ({ ...r, on_clock: r.on_clock === 1 })
 
@@ -1073,10 +1078,10 @@ export function createRepos(db: Db, clock: Clock = () => new Date()) {
     list: db.prepare<[], ExpenseRow>('SELECT * FROM expenses ORDER BY date DESC, id DESC'),
     get: db.prepare<[number], ExpenseRow>('SELECT * FROM expenses WHERE id = ?'),
     insert: db.prepare(
-      'INSERT INTO expenses (date, amount, category, note, created_at) VALUES (@date, @amount, @category, @note, @ts)'
+      'INSERT INTO expenses (kind, date, amount, category, note, created_at) VALUES (@kind, @date, @amount, @category, @note, @ts)'
     ),
     insertWithId: db.prepare(
-      'INSERT OR REPLACE INTO expenses (id, date, amount, category, note, created_at) VALUES (@id, @date, @amount, @category, @note, @created_at)'
+      'INSERT OR REPLACE INTO expenses (id, kind, date, amount, category, note, created_at) VALUES (@id, @kind, @date, @amount, @category, @note, @created_at)'
     ),
     del: db.prepare('DELETE FROM expenses WHERE id = ?')
   }
@@ -1086,7 +1091,12 @@ export function createRepos(db: Db, clock: Clock = () => new Date()) {
       return expenseStmts.list.all().map(toExpense)
     },
     create(input: ExpenseCreate): Expense {
-      const info = expenseStmts.insert.run({ ...input, note: input.note ?? '', ts: now() })
+      const info = expenseStmts.insert.run({
+        ...input,
+        kind: input.kind ?? 'expense',
+        note: input.note ?? '',
+        ts: now()
+      })
       return toExpense(expenseStmts.get.get(Number(info.lastInsertRowid))!)
     },
     remove(id: number): Expense | null {

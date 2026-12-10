@@ -258,8 +258,24 @@ export interface BookUpdate {
   status?: BookStatus
 }
 
-export type ExpenseCategory = 'food' | 'transport' | 'shopping' | 'bills' | 'health' | 'fun' | 'education' | 'other'
-export const EXPENSE_CATEGORIES: readonly ExpenseCategory[] = [
+/** Money going out ('expense') or coming in ('income'). */
+export type ExpenseKind = 'expense' | 'income'
+export const EXPENSE_KINDS: readonly ExpenseKind[] = ['expense', 'income']
+
+export type SpendCategory = 'food' | 'transport' | 'shopping' | 'bills' | 'health' | 'fun' | 'education' | 'other'
+export type IncomeCategory = 'salary' | 'business' | 'freelance' | 'gift' | 'interest' | 'refund' | 'other'
+/** A category of either kind; 'other' is shared by both. */
+export type ExpenseCategory = SpendCategory | IncomeCategory
+export const INCOME_CATEGORIES: readonly IncomeCategory[] = [
+  'salary',
+  'business',
+  'freelance',
+  'gift',
+  'interest',
+  'refund',
+  'other'
+]
+export const EXPENSE_CATEGORIES: readonly SpendCategory[] = [
   'food',
   'transport',
   'shopping',
@@ -272,6 +288,7 @@ export const EXPENSE_CATEGORIES: readonly ExpenseCategory[] = [
 
 export interface Expense {
   id: number
+  kind: ExpenseKind
   date: string
   /** In minor units (paise, cents). */
   amount: number
@@ -281,6 +298,8 @@ export interface Expense {
 }
 
 export interface ExpenseCreate {
+  /** Defaults to 'expense'. */
+  kind?: ExpenseKind
   date: string
   amount: number
   category: ExpenseCategory

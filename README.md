@@ -37,7 +37,7 @@ Also included:
   - **Habits:** a week grid of daily habits, with the current and best streak.
   - **Journal:** one page a day with "How was the day?" (mood 1–5). The Calendar opens any day's page.
   - **Reading:** books you are reading, want to read and have finished, with pages read and left.
-  - **Expenses:** spending by day and category, the month's total compared with last month, in ₹, $, € or £.
+  - **Expenses:** spending and income by day and category; the month’s spent, received and what is left, with spending compared with last month, in ₹, $, € or £.
   - **Countdowns:** days left until a date, optionally shown on the Clock page.
 - **PDF reader:** open a PDF from your computer as a book (Reading → _Open a PDF…_). Its path is
   remembered, and it opens at the page you left it on. You can:

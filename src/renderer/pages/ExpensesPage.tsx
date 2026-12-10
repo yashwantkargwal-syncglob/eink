@@ -1,9 +1,15 @@
 import { useMemo, useState } from 'react'
 import { addDays, daysInMonth, isValidISODate, parseISODate } from '@shared/date'
 import { parseAmount } from '@shared/i18n'
-import { EXPENSE_CATEGORIES, type Expense, type ExpenseCategory } from '@shared/types'
+import {
+  EXPENSE_CATEGORIES,
+  INCOME_CATEGORIES,
+  type Expense,
+  type ExpenseCategory,
+  type ExpenseKind
+} from '@shared/types'
 import { AppFrame } from '../components/AppFrame'
-import { EmptyState, SectionTitle } from '../components/Controls'
+import { EmptyState, SectionTitle, Segmented } from '../components/Controls'
 import { ChevronLeft, ChevronRight, TrashIcon } from '../components/Icons'
 import { useToday } from '../hooks/useNow'
 import { useI18n } from '../i18n'
@@ -14,21 +20,36 @@ const CHART_HEIGHT = 140
 function AddExpense({ today }: { today: string }): React.JSX.Element {
   const { t, fmt } = useI18n()
   const currency = useData((s) => s.settings.currency)
+  const [kind, setKind] = useState<ExpenseKind>('expense')
   const [amount, setAmount] = useState('')
   const [category, setCategory] = useState<ExpenseCategory>('food')
+  const categories: readonly ExpenseCategory[] = kind === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES
+  const changeKind = (k: ExpenseKind): void => {
+    setKind(k)
+    setCategory(k === 'income' ? 'salary' : 'food')
+  }
   const [date, setDate] = useState(today)
   const [note, setNote] = useState('')
   const parsed = parseAmount(amount)
   const submit = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault()
     if (parsed === null || !isValidISODate(date)) return
-    if (await actions.create({ amount: parsed, category, date, note: note.trim() })) {
+    if (await actions.create({ kind, amount: parsed, category, date, note: note.trim() })) {
       setAmount('')
       setNote('')
     }
   }
   return (
     <form onSubmit={(e) => void submit(e)} className="flex flex-wrap gap-2" aria-label={t('expenses.add')}>
+      <Segmented
+        label={t('expenses.kind')}
+        value={kind}
+        onChange={changeKind}
+        options={[
+          { value: 'expense', label: t('expenses.kindExpense') },
+          { value: 'income', label: t('expenses.kindIncome') }
+        ]}
+      />
       <label className="relative flex w-40 items-center">
         <span className="pointer-events-none absolute start-3 font-sans text-gray-3" aria-hidden="true">
           {fmt.currencySymbol(currency)}
@@ -49,7 +70,7 @@ function AddExpense({ today }: { today: string }): React.JSX.Element {
         value={category}
         onChange={(e) => setCategory(e.target.value as ExpenseCategory)}
       >
-        {EXPENSE_CATEGORIES.map((c) => (
+        {categories.map((c) => (
           <option key={c} value={c}>
             {t(`cat.${c}`)}
           </option>
@@ -80,16 +101,18 @@ function AddExpense({ today }: { today: string }): React.JSX.Element {
 /** Spending per category as horizontal ink bars, largest first, each labelled with its amount. */
 function CategoryBars({
   items,
-  total
+  total,
+  label
 }: {
   items: { category: ExpenseCategory; amount: number }[]
   total: number
+  label: string
 }): React.JSX.Element {
   const { t, fmt } = useI18n()
   const currency = useData((s) => s.settings.currency)
   const max = Math.max(1, ...items.map((x) => x.amount))
   return (
-    <ul className="flex flex-col gap-2" aria-label={t('expenses.byCategory')}>
+    <ul className="flex flex-col gap-2" aria-label={label}>
       {items.map(({ category, amount }) => (
         <li key={category} className="grid grid-cols-[8rem_1fr_auto] items-center gap-3" data-testid="category-row">
           <span className="truncate text-sm">{t(`cat.${category}`)}</span>
@@ -181,6 +204,22 @@ function DailyChart({ days, today }: { days: { date: string; amount: number }[];
   )
 }
 
+/** A day in the list: its name, what went out and what came in. */
+function DayHeading({ date, items, today }: { date: string; items: Expense[]; today: string }): React.JSX.Element {
+  const { fmt } = useI18n()
+  const currency = useData((s) => s.settings.currency)
+  const sum = (kind: Expense['kind']): number => items.filter((e) => e.kind === kind).reduce((s, e) => s + e.amount, 0)
+  const spent = sum('expense')
+  const income = sum('income')
+  return (
+    <p className="label-caps mb-1">
+      {fmt.relativeDay(date, today)}
+      {spent > 0 && <span className="tnum"> · {fmt.money(spent, currency)}</span>}
+      {income > 0 && <span className="tnum"> · +{fmt.money(income, currency)}</span>}
+    </p>
+  )
+}
+
 export function ExpensesPage(): React.JSX.Element {
   const { t, tn, fmt } = useI18n()
   const today = useToday()
@@ -195,16 +234,23 @@ export function ExpensesPage(): React.JSX.Element {
   }
 
   const data = useMemo(() => {
-    const list = all.filter((e) => e.date.startsWith(month))
+    const entries = all.filter((e) => e.date.startsWith(month))
+    const list = entries.filter((e) => e.kind === 'expense')
+    const incomeList = entries.filter((e) => e.kind === 'income')
     const prevD = new Date(y, m - 2, 1)
     const prevKey = `${prevD.getFullYear()}-${String(prevD.getMonth() + 1).padStart(2, '0')}`
-    const prevTotal = all.filter((e) => e.date.startsWith(prevKey)).reduce((s, e) => s + e.amount, 0)
+    const prevTotal = all
+      .filter((e) => e.kind === 'expense' && e.date.startsWith(prevKey))
+      .reduce((s, e) => s + e.amount, 0)
     const total = list.reduce((s, e) => s + e.amount, 0)
-    const cats = new Map<ExpenseCategory, number>()
-    for (const e of list) cats.set(e.category, (cats.get(e.category) ?? 0) + e.amount)
-    const byCategory = [...cats.entries()]
-      .map(([category, amount]) => ({ category, amount }))
-      .sort((a, b) => b.amount - a.amount)
+    const income = incomeList.reduce((s, e) => s + e.amount, 0)
+    const groupByCategory = (items: Expense[]): { category: ExpenseCategory; amount: number }[] => {
+      const cats = new Map<ExpenseCategory, number>()
+      for (const e of items) cats.set(e.category, (cats.get(e.category) ?? 0) + e.amount)
+      return [...cats.entries()].map(([category, amount]) => ({ category, amount })).sort((a, b) => b.amount - a.amount)
+    }
+    const byCategory = groupByCategory(list)
+    const incomeByCategory = groupByCategory(incomeList)
     const first = `${month}-01`
     const n = daysInMonth(y, m - 1)
     const perDay = new Map<string, number>()
@@ -214,8 +260,8 @@ export function ExpensesPage(): React.JSX.Element {
       return { date, amount: perDay.get(date) ?? 0 }
     })
     const byDate = new Map<string, Expense[]>()
-    for (const e of list) byDate.set(e.date, [...(byDate.get(e.date) ?? []), e])
-    return { list, total, prevTotal, byCategory, days, byDate }
+    for (const e of entries) byDate.set(e.date, [...(byDate.get(e.date) ?? []), e])
+    return { entries, list, total, income, prevTotal, byCategory, incomeByCategory, days, byDate }
   }, [all, month, y, m])
 
   const isCurrent = month === today.slice(0, 7)
@@ -258,9 +304,31 @@ export function ExpensesPage(): React.JSX.Element {
       <AddExpense today={today} />
 
       <div className="flex flex-col gap-1">
-        <p className="tnum font-sans text-5xl leading-none font-semibold" data-testid="expenses-total">
-          {fmt.money(data.total, currency)}
-        </p>
+        <div className="flex flex-wrap items-end gap-x-10 gap-y-3">
+          <div>
+            <p className="label-caps mb-1">{t('expenses.spent')}</p>
+            <p className="tnum font-sans text-5xl leading-none font-semibold" data-testid="expenses-total">
+              {fmt.money(data.total, currency)}
+            </p>
+          </div>
+          {data.income > 0 && (
+            <>
+              <div>
+                <p className="label-caps mb-1">{t('expenses.income')}</p>
+                <p className="tnum font-sans text-3xl leading-none" data-testid="expenses-income">
+                  {fmt.money(data.income, currency)}
+                </p>
+              </div>
+              <div>
+                <p className="label-caps mb-1">{t('expenses.balance')}</p>
+                <p className="tnum font-sans text-3xl leading-none font-semibold" data-testid="expenses-balance">
+                  {data.income < data.total ? '−' : ''}
+                  {fmt.money(Math.abs(data.income - data.total), currency)}
+                </p>
+              </div>
+            </>
+          )}
+        </div>
         <p className="font-sans text-sm text-gray-3">
           {tn('expenses.count', data.list.length)}
           {' · '}
@@ -274,48 +342,58 @@ export function ExpensesPage(): React.JSX.Element {
         </p>
       </div>
 
-      {data.list.length === 0 ? (
+      {data.entries.length === 0 ? (
         <EmptyState title={t('expenses.emptyTitle')}>{t('expenses.emptyHint')}</EmptyState>
       ) : (
         <>
-          <section>
-            <SectionTitle>{t('expenses.byCategory')}</SectionTitle>
-            <CategoryBars items={data.byCategory} total={data.total} />
-          </section>
-          <section>
-            <SectionTitle>{t('expenses.perDay')}</SectionTitle>
-            <DailyChart days={data.days} today={today} />
-          </section>
+          {data.list.length > 0 && (
+            <>
+              <section>
+                <SectionTitle>{t('expenses.byCategory')}</SectionTitle>
+                <CategoryBars items={data.byCategory} total={data.total} label={t('expenses.byCategory')} />
+              </section>
+              <section>
+                <SectionTitle>{t('expenses.perDay')}</SectionTitle>
+                <DailyChart days={data.days} today={today} />
+              </section>
+            </>
+          )}
+          {data.incomeByCategory.length > 0 && (
+            <section>
+              <SectionTitle>{t('expenses.incomeByCategory')}</SectionTitle>
+              <CategoryBars items={data.incomeByCategory} total={data.income} label={t('expenses.incomeByCategory')} />
+            </section>
+          )}
           <section>
             <SectionTitle>{t('expenses.list')}</SectionTitle>
             <ul>
               {[...data.byDate.entries()].map(([date, items]) => (
                 <li key={date} className="border-b border-gray-1 py-2">
-                  <p className="label-caps mb-1">
-                    {fmt.relativeDay(date, today)} ·{' '}
-                    <span className="tnum">
-                      {fmt.money(
-                        items.reduce((s, e) => s + e.amount, 0),
-                        currency
-                      )}
-                    </span>
-                  </p>
+                  <DayHeading date={date} items={items} today={today} />
                   <ul>
                     {items.map((e) => {
-                      const label = `${t(`cat.${e.category}`)}${e.note ? ` · ${e.note}` : ''}`
+                      const sign = e.kind === 'income' ? '+' : ''
+                      const label = `${e.kind === 'income' ? `${t('expenses.kindIncome')} · ` : ''}${t(`cat.${e.category}`)}${e.note ? ` · ${e.note}` : ''}`
                       return (
-                        <li key={e.id} className="flex min-h-11 items-center gap-3" data-testid="expense-row">
+                        <li
+                          key={e.id}
+                          className="flex min-h-11 items-center gap-3"
+                          data-testid={e.kind === 'income' ? 'income-row' : 'expense-row'}
+                        >
                           <span className="w-28 shrink-0 truncate font-sans text-sm text-gray-3">
                             {t(`cat.${e.category}`)}
                           </span>
                           <span className="min-w-0 flex-1 truncate">{e.note}</span>
-                          <span className="tnum font-sans font-semibold">{fmt.money(e.amount, currency)}</span>
+                          <span className={`tnum font-sans ${e.kind === 'income' ? 'underline' : 'font-semibold'}`}>
+                            {sign}
+                            {fmt.money(e.amount, currency)}
+                          </span>
                           <button
                             type="button"
                             className="icon-btn"
                             aria-label={`${t('common.delete')}: ${label}`}
                             title={t('common.delete')}
-                            onClick={() => void actions.remove(e, `${fmt.money(e.amount, currency)} ${label}`)}
+                            onClick={() => void actions.remove(e, `${sign}${fmt.money(e.amount, currency)} ${label}`)}
                           >
                             <TrashIcon size={18} />
                           </button>

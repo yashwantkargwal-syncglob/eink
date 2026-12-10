@@ -46,7 +46,9 @@ export function AppsPage(): React.JSX.Element {
     const doneToday = checks.filter((c) => c.date === today).length
     const reading = books.filter((b) => b.status === 'reading').length
     const month = today.slice(0, 7)
-    const spent = expenses.filter((e) => e.date.startsWith(month)).reduce((sum, e) => sum + e.amount, 0)
+    const spent = expenses
+      .filter((e) => e.kind === 'expense' && e.date.startsWith(month))
+      .reduce((sum, e) => sum + e.amount, 0)
     const next = countdowns.find((c) => c.date >= today)
     return {
       habits: habits.length ? t('apps.habitsToday', { done: doneToday, total: habits.length }) : t('apps.habitsNone'),

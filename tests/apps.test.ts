@@ -42,7 +42,7 @@ describe('migration 5', () => {
       )
       .run()
     old.prepare("INSERT INTO notes (title, body, updated_at) VALUES ('N', 'b', 'x')").run()
-    expect(runMigrations(old)).toBe(6)
+    expect(runMigrations(old)).toBe(Math.max(...migrations.map((m) => m.version)))
     const r = createRepos(old)
     expect(r.tasks.list()[0]).toMatchObject({ title: 'Old', rrule: null, parent_id: null })
     expect(r.notes.list()[0]).toMatchObject({ title: 'N', pinned: false })
@@ -261,6 +261,20 @@ describe('expenses and countdowns', () => {
     expect(repos.expenses.list()).toEqual([e])
   })
 
+  it('stores income next to expenses and defaults old entries to expenses', () => {
+    const spent = repos.expenses.create({ date: '2026-12-09', amount: 5000, category: 'food' })
+    const paid = repos.expenses.create({ kind: 'income', date: '2026-12-10', amount: 9_000_000, category: 'salary' })
+    expect(spent.kind).toBe('expense')
+    expect(paid.kind).toBe('income')
+    expect(repos.expenses.list()).toEqual([paid, spent])
+    repos.expenses.remove(paid.id)
+    repos.expenses.restore([paid])
+    expect(repos.expenses.list()).toEqual([paid, spent])
+    // Backups made before income existed have no kind.
+    const { kind: _kind, ...old } = spent
+    expect(v.expense(old).kind).toBe('expense')
+  })
+
   it('parses typed amounts', () => {
     expect(parseAmount('120.5')).toBe(12050)
     expect(parseAmount('1,240')).toBe(124000)
@@ -290,6 +304,9 @@ describe('validation of the new inputs', () => {
   it('rejects bad values', () => {
     expect(() => v.expenseCreate({ date: '2026-12-10', amount: 1.5, category: 'food' })).toThrow()
     expect(() => v.expenseCreate({ date: '2026-12-10', amount: 100, category: 'cars' })).toThrow()
+    expect(() => v.expenseCreate({ kind: 'income', date: '2026-12-10', amount: 100, category: 'food' })).toThrow()
+    expect(() => v.expenseCreate({ kind: 'expense', date: '2026-12-10', amount: 100, category: 'salary' })).toThrow()
+    expect(() => v.expenseCreate({ kind: 'loan', date: '2026-12-10', amount: 100, category: 'other' })).toThrow()
     expect(() => v.bookUpdate({ current_page: -1 })).toThrow()
     expect(() => v.journalUpdate({ mood: 6 })).toThrow()
     expect(() => v.taskCreate({ title: 'x', parent_id: 0 })).toThrow()

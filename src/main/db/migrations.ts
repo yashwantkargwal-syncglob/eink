@@ -212,6 +212,15 @@ export const migrations: Migration[] = [
         CREATE INDEX idx_book_marks_book ON book_marks(book_id, page);
       `)
     }
+  },
+  {
+    version: 7,
+    name: 'Income as well as expenses',
+    up: (db) => {
+      db.exec(
+        "ALTER TABLE expenses ADD COLUMN kind TEXT NOT NULL DEFAULT 'expense' CHECK (kind IN ('expense', 'income'))"
+      )
+    }
   }
 ]
 

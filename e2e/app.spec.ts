@@ -354,6 +354,16 @@ test('an expense adds to the month total', async () => {
   await page.getByLabel('Note (optional)').press('Enter')
   await expect(page.getByTestId('expense-row').filter({ hasText: 'Lunch' })).toHaveCount(1)
   await expect(page.getByTestId('expenses-total')).toContainText('120.50')
+
+  await page.getByRole('button', { name: 'Income', exact: true }).click()
+  await page.getByLabel('Amount').fill('1000')
+  await page.getByLabel('Category', { exact: true }).selectOption('salary')
+  await page.getByLabel('Note (optional)').fill('Pocket money')
+  await page.getByLabel('Note (optional)').press('Enter')
+  await expect(page.getByTestId('income-row').filter({ hasText: 'Pocket money' })).toHaveCount(1)
+  await expect(page.getByTestId('expenses-total')).toContainText('120.50')
+  await expect(page.getByTestId('expenses-income')).toContainText('1,000.00')
+  await expect(page.getByTestId('expenses-balance')).toContainText('879.50')
 })
 
 test('a countdown shows on the Clock page', async () => {

@@ -4,6 +4,8 @@ import { isValidISODate, isValidTime } from './date'
 import { normalizeRRule } from './recurrence'
 import {
   EXPENSE_CATEGORIES,
+  EXPENSE_KINDS,
+  INCOME_CATEGORIES,
   MARK_KINDS,
   SETTING_VALUES,
   type BackupData,
@@ -25,6 +27,7 @@ import {
   type Expense,
   type ExpenseCategory,
   type ExpenseCreate,
+  type ExpenseKind,
   type Habit,
   type HabitBundle,
   type HabitCheck,
@@ -534,26 +537,41 @@ function amount(v: unknown): number {
   return v
 }
 
-function category(v: unknown): ExpenseCategory {
-  if (!(EXPENSE_CATEGORIES as readonly unknown[]).includes(v)) fail('unknown expense category')
+function expenseKind(v: unknown): ExpenseKind {
+  if (v === undefined) return 'expense'
+  if (!(EXPENSE_KINDS as readonly unknown[]).includes(v)) fail('kind must be expense or income')
+  return v as ExpenseKind
+}
+
+function category(v: unknown, kind: ExpenseKind): ExpenseCategory {
+  const list: readonly unknown[] = kind === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES
+  if (!list.includes(v)) fail(`unknown ${kind} category`)
   return v as ExpenseCategory
 }
 
 export function expenseCreate(v: unknown): ExpenseCreate {
   const o = obj(v, 'expense')
-  onlyKeys(o, ['date', 'amount', 'category', 'note'], 'expense')
-  const out: ExpenseCreate = { date: date(o.date, 'date'), amount: amount(o.amount), category: category(o.category) }
+  onlyKeys(o, ['kind', 'date', 'amount', 'category', 'note'], 'expense')
+  const kind = expenseKind(o.kind)
+  const out: ExpenseCreate = {
+    kind,
+    date: date(o.date, 'date'),
+    amount: amount(o.amount),
+    category: category(o.category, kind)
+  }
   if (o.note !== undefined) out.note = title(o.note, 'note', true)
   return out
 }
 
 export function expense(v: unknown): Expense {
   const o = obj(v, 'expense')
+  const kind = expenseKind(o.kind)
   return {
     id: id(o.id),
+    kind,
     date: date(o.date, 'date'),
     amount: amount(o.amount),
-    category: category(o.category),
+    category: category(o.category, kind),
     note: title(o.note ?? '', 'note', true),
     created_at: isoTimestamp(o.created_at, 'created_at')
   }
