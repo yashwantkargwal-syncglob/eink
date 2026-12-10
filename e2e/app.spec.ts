@@ -181,6 +181,23 @@ test('switching the language translates the app instantly', async () => {
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings')
 })
 
+test('a handwritten typeface applies instantly and its font file loads', async () => {
+  await page.keyboard.press(',')
+  await expectOnlyPage('settings')
+  const group = page.getByRole('group', { name: 'Typeface' })
+  await expect(group.getByRole('button')).toHaveCount(8)
+  await group.getByRole('button', { name: 'Handwriting' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-font', 'hand')
+  expect(await page.evaluate(() => getComputedStyle(document.body).fontFamily)).toMatch(/^"?Kalam/)
+  // The bundled woff2 really loads (offline, no system font needed).
+  expect(
+    await page.evaluate(async () => (await document.fonts.load('16px Kalam', 'Paperboard')).length)
+  ).toBeGreaterThan(0)
+  await group.getByRole('button', { name: 'Serif' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-font', 'serif')
+  await page.keyboard.press('Escape')
+})
+
 test('Progress counts ticked tasks and asks about past events', async () => {
   await blur()
   await page.keyboard.press('6')

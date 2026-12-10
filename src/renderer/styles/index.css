@@ -36,6 +36,27 @@
     'IBM Plex Mono', 'Noto Sans Devanagari', 'Noto Sans Tamil', 'Noto Sans Bengali', 'Noto Sans Telugu',
     'Noto Sans Gujarati', 'Noto Sans Kannada', 'Noto Sans Oriya', 'Noto Sans Malayalam', 'Noto Sans Gurmukhi',
     'Noto Naskh Arabic', Consolas, 'Courier New', monospace;
+  /* Extra typefaces. Kalam also writes Devanagari by hand; other scripts use the Noto fonts. */
+  --font-hand:
+    'Kalam', 'Noto Sans Devanagari', 'Noto Sans Tamil', 'Noto Sans Bengali', 'Noto Sans Telugu', 'Noto Sans Gujarati',
+    'Noto Sans Kannada', 'Noto Sans Oriya', 'Noto Sans Malayalam', 'Noto Sans Gurmukhi', 'Noto Naskh Arabic',
+    'Segoe Print', cursive;
+  --font-book:
+    'EB Garamond', 'Noto Serif Devanagari', 'Noto Serif Tamil', 'Noto Sans Bengali', 'Noto Sans Telugu',
+    'Noto Sans Gujarati', 'Noto Sans Kannada', 'Noto Sans Oriya', 'Noto Sans Malayalam', 'Noto Sans Gurmukhi',
+    'Noto Naskh Arabic', Garamond, Georgia, serif;
+  --font-typewriter:
+    'Courier Prime', 'Noto Sans Devanagari', 'Noto Sans Tamil', 'Noto Sans Bengali', 'Noto Sans Telugu',
+    'Noto Sans Gujarati', 'Noto Sans Kannada', 'Noto Sans Oriya', 'Noto Sans Malayalam', 'Noto Sans Gurmukhi',
+    'Noto Naskh Arabic', 'Courier New', monospace;
+  --font-easy:
+    'Atkinson Hyperlegible', 'Noto Sans Devanagari', 'Noto Sans Tamil', 'Noto Sans Bengali', 'Noto Sans Telugu',
+    'Noto Sans Gujarati', 'Noto Sans Kannada', 'Noto Sans Oriya', 'Noto Sans Malayalam', 'Noto Sans Gurmukhi',
+    'Noto Naskh Arabic', 'Segoe UI', system-ui, sans-serif;
+  --font-rounded:
+    'Nunito', 'Noto Sans Devanagari', 'Noto Sans Tamil', 'Noto Sans Bengali', 'Noto Sans Telugu', 'Noto Sans Gujarati',
+    'Noto Sans Kannada', 'Noto Sans Oriya', 'Noto Sans Malayalam', 'Noto Sans Gurmukhi', 'Noto Naskh Arabic',
+    'Segoe UI', system-ui, sans-serif;
   --font-body: var(--pb-font);
 }
 
@@ -81,6 +102,21 @@
 }
 :root[data-font='mono'] {
   --pb-font: var(--font-mono);
+}
+:root[data-font='hand'] {
+  --pb-font: var(--font-hand);
+}
+:root[data-font='book'] {
+  --pb-font: var(--font-book);
+}
+:root[data-font='typewriter'] {
+  --pb-font: var(--font-typewriter);
+}
+:root[data-font='easy'] {
+  --pb-font: var(--font-easy);
+}
+:root[data-font='rounded'] {
+  --pb-font: var(--font-rounded);
 }
 
 /* ------------------------------------------------------------------

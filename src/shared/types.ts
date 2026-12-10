@@ -155,7 +155,7 @@ export interface ProgressData {
 
 export type ThemeSetting = 'system' | 'paper' | 'night'
 export type ResolvedTheme = 'paper' | 'night'
-export type Typeface = 'serif' | 'sans' | 'mono'
+export type Typeface = 'serif' | 'sans' | 'mono' | 'hand' | 'book' | 'typewriter' | 'easy' | 'rounded'
 export type TextSize = 's' | 'm' | 'l'
 export type PageTurn = 'full' | 'partial' | 'instant'
 export type ClockFace = 'classic' | 'roman' | 'minimal'
@@ -209,7 +209,7 @@ export const DEFAULT_SETTINGS: Settings = {
 export const SETTING_VALUES: { [K in keyof Settings]: readonly Settings[K][] } = {
   theme: ['system', 'paper', 'night'],
   language: ['system', 'en', 'hi', 'hinglish', 'bn', 'mr', 'te', 'ta', 'gu', 'ur', 'kn', 'or', 'ml', 'pa', 'as'],
-  typeface: ['serif', 'sans', 'mono'],
+  typeface: ['serif', 'sans', 'mono', 'hand', 'book', 'typewriter', 'easy', 'rounded'],
   textSize: ['s', 'm', 'l'],
   grain: [true, false],
   pageTurn: ['full', 'partial', 'instant'],

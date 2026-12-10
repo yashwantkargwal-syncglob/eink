@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { htmlLang, LANGUAGE_NAMES, LOCALE_CODES } from '@shared/i18n'
+import { htmlLang, LANGUAGE_NAMES, LOCALE_CODES, type MessageKey } from '@shared/i18n'
 import { ALL_DAY_ASK, ALL_DAY_REMIND } from '@shared/progress'
-import type { AppInfo, LanguageSetting, Settings, Subscription, UpdateStatus } from '@shared/types'
+import type { AppInfo, LanguageSetting, Settings, Subscription, Typeface, UpdateStatus } from '@shared/types'
 import { Segmented, type SegmentOption } from '../components/Controls'
 import { useNow } from '../hooks/useNow'
 import { useI18n, type I18n } from '../i18n'
@@ -56,6 +56,40 @@ function SettingControl<K extends keyof Settings>({
       size="sm"
       onChange={(v) => void updateSettings({ [name]: v } as Partial<Settings>)}
     />
+  )
+}
+
+const TYPEFACES = [
+  ['serif', 'font.serif'],
+  ['sans', 'font.sans'],
+  ['mono', 'font.mono'],
+  ['hand', 'font.hand'],
+  ['book', 'font.book'],
+  ['typewriter', 'font.typewriter'],
+  ['easy', 'font.easy'],
+  ['rounded', 'font.rounded']
+] as const satisfies readonly (readonly [Typeface, MessageKey])[]
+
+/** Eight typefaces as a grid; each choice is written in its own font. */
+function TypefacePicker(): React.JSX.Element {
+  const { t } = useI18n()
+  const value = useData((s) => s.settings.typeface)
+  return (
+    <div role="group" aria-label={t('set.typeface')} className="grid w-[28rem] max-w-full grid-cols-4 gap-1.5">
+      {TYPEFACES.map(([face, key]) => (
+        <button
+          key={face}
+          type="button"
+          aria-pressed={value === face}
+          onClick={() => void updateSettings({ typeface: face })}
+          className="btn btn-sm min-w-0 px-1.5 text-center leading-tight whitespace-normal"
+          style={{ fontFamily: `var(--font-${face})` }}
+          data-typeface={face}
+        >
+          {t(key)}
+        </button>
+      ))}
+    </div>
   )
 }
 
@@ -397,15 +431,7 @@ export function SettingsPage(): React.JSX.Element {
           <LanguageSelect />
         </Row>
         <Row label={t('set.typeface')} description={t('set.typefaceDesc')}>
-          <SettingControl
-            name="typeface"
-            label={t('set.typeface')}
-            options={[
-              { value: 'serif', label: t('font.serif') },
-              { value: 'sans', label: t('font.sans') },
-              { value: 'mono', label: t('font.mono') }
-            ]}
-          />
+          <TypefacePicker />
         </Row>
         <Row label={t('set.textSize')} description={t('set.textSizeDesc')}>
           <SettingControl

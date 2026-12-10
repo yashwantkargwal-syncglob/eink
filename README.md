@@ -29,6 +29,9 @@ Also included:
   per-day bar chart, and a _"Did these happen?"_ list of past events that have no answer yet.
 - **14 languages:** English, हिन्दी, Hinglish, বাংলা, मराठी, తెలుగు, தமிழ், ગુજરાતી, اردو (right to left),
   ಕನ್ನಡ, ଓଡ଼ିଆ, മലയാളം, ਪੰਜਾਬੀ and অসমীয়া, with a hand-written i18n layer (no library).
+- **8 typefaces:** Serif (Literata), Sans (Inter), Mono (IBM Plex Mono), Handwriting (Kalam, also
+  for Hindi/Marathi), Book (EB Garamond), Typewriter (Courier Prime), Easy to read (Atkinson
+  Hyperlegible) and Rounded (Nunito). All bundled, so they work offline.
 - **Mini clock:** a small always-on-top window with the time, the focus timer and the next event (`M`).
 - **Auto-update** from GitHub Releases in the installed app, and GitHub Actions for CI and releases.
 
