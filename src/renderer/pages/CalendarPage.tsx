@@ -1,14 +1,21 @@
 import { useMemo, useState } from 'react'
 import { monthGrid, parseISODate } from '@shared/date'
+import { occurrenceEnd } from '@shared/progress'
 import { expandEvents } from '@shared/recurrence'
 import { sortTasks } from '@shared/tasks'
 import type { Occurrence } from '@shared/types'
 import { Checkbox, EmptyState, PriorityBars, SectionTitle } from '../components/Controls'
 import { EventDialog, ScopeDialog, type EventDialogTarget } from '../components/EventDialog'
 import { ChevronLeft, ChevronRight, PinIcon, RepeatIcon, TrashIcon, UploadIcon } from '../components/Icons'
-import { useToday } from '../hooks/useNow'
+import { useNow, useToday } from '../hooks/useNow'
 import { useI18n } from '../i18n'
-import { events as eventActions, tasks as taskActions, useData } from '../store/data'
+import {
+  checkinOf,
+  checkins as checkinActions,
+  events as eventActions,
+  tasks as taskActions,
+  useData
+} from '../store/data'
 import { refresh } from '../store/ui'
 
 function AddEventForm({ date, onMore }: { date: string; onMore: () => void }): React.JSX.Element {
@@ -74,13 +81,15 @@ function DayPanel({
   const hour12 = useData((s) => s.settings.hour12)
   const subs = useData((s) => s.subscriptions)
   const subNames = useMemo(() => new Map(subs.map((x) => [x.id, x.name])), [subs])
+  const answers = useData((s) => s.checkins)
+  const now = useNow('minute')
   const { t, fmt, describe } = useI18n()
   const [deleting, setDeleting] = useState<Occurrence | null>(null)
   const dayEvents = useMemo(() => occurrences.filter((o) => o.date === date), [occurrences, date])
   const dayTasks = useMemo(() => sortTasks(allTasks.filter((x) => x.due_date === date)), [allTasks, date])
 
   return (
-    <aside className="flex flex-col gap-6 border-l-2 border-ink pl-8" aria-label={t('calendar.selectedDay')}>
+    <aside className="flex flex-col gap-6 border-s-2 border-ink ps-8" aria-label={t('calendar.selectedDay')}>
       <div>
         <p className="label-caps">{fmt.relativeDistance(date, today)}</p>
         <h2 className="mt-1 text-2xl leading-tight font-semibold">{fmt.longDate(date)}</h2>
@@ -98,11 +107,26 @@ function DayPanel({
                 ? `${fmt.time(e.time, hour12)}${e.end_time ? `–${fmt.time(e.end_time, hour12)}` : ''}`
                 : t('common.allDay')
               const linked = e.subscription_id !== null ? (subNames.get(e.subscription_id) ?? '') : null
+              // Once an occurrence is over it can be ticked off ("Was it completed?"), linked ones too.
+              const ended = occurrenceEnd(e, o.date).getTime() <= now.getTime()
+              const answer = checkinOf(answers, e.id, o.date)?.status
+              const check = ended ? (
+                <Checkbox
+                  checked={answer === 'done'}
+                  onChange={() => void checkinActions.set(e, o.date, answer === 'done' ? null : 'done')}
+                  label={t('event.markDone', { title: e.title, date: fmt.shortDate(o.date, today) })}
+                />
+              ) : null
               const details = (
                 <>
                   <span className="tnum w-24 shrink-0 font-sans text-sm text-gray-3">{time}</span>
                   <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="truncate">{e.title}</span>
+                    <span className={`truncate ${answer === 'done' ? 'text-gray-3 line-through' : ''}`}>{e.title}</span>
+                    {answer === 'missed' && (
+                      <span className="font-sans text-xs text-gray-3" data-testid="checkin-missed">
+                        {t('event.statusMissed')}
+                      </span>
+                    )}
                     {(o.recurring || e.location || linked !== null) && (
                       <span className="flex items-center gap-2 truncate font-sans text-xs text-gray-3">
                         {o.recurring && (
@@ -135,15 +159,17 @@ function DayPanel({
                     className="flex min-h-11 items-center gap-3 border-b border-gray-1 py-1"
                     data-testid="event-row"
                   >
+                    {check}
                     {details}
                   </li>
                 )
               }
               return (
                 <li key={`${e.id}:${o.date}`} className="flex min-h-11 items-center gap-2 border-b border-gray-1">
+                  {check}
                   <button
                     type="button"
-                    className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-3 py-1 text-left hover:bg-gray-1"
+                    className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-3 py-1 text-start hover:bg-gray-1"
                     aria-label={t('calendar.openEvent', { title: e.title })}
                     onClick={() => onOpen(o)}
                     data-testid="event-row"
@@ -265,7 +291,7 @@ export function CalendarPage(): React.JSX.Element {
     <div className="mx-auto grid max-w-6xl grid-cols-[minmax(0,1.7fr)_minmax(300px,1fr)] gap-8 px-10 py-8">
       <section aria-label={t('calendar.monthLabel')}>
         <div className="mb-4 flex items-center gap-2">
-          <h2 className="mr-auto text-3xl font-semibold" aria-live="polite">
+          <h2 className="me-auto text-3xl font-semibold" aria-live="polite">
             {monthTitle} <span className="tnum font-normal text-gray-3">{view.year}</span>
           </h2>
           <button
@@ -286,7 +312,7 @@ export function CalendarPage(): React.JSX.Element {
             aria-label={t('calendar.prevMonth')}
             onClick={() => shiftMonth(-1)}
           >
-            <ChevronLeft size={20} />
+            <ChevronLeft size={20} className="rtl:-scale-x-100" />
           </button>
           <button
             type="button"
@@ -294,7 +320,7 @@ export function CalendarPage(): React.JSX.Element {
             aria-label={t('calendar.nextMonth')}
             onClick={() => shiftMonth(1)}
           >
-            <ChevronRight size={20} />
+            <ChevronRight size={20} className="rtl:-scale-x-100" />
           </button>
         </div>
 
@@ -324,7 +350,7 @@ export function CalendarPage(): React.JSX.Element {
                 aria-label={`${fmt.longDate(d)}${total ? `, ${tn('calendar.items', total)}` : ''}`}
                 onClick={() => setSelected(d)}
                 onDoubleClick={() => setDialog({ kind: 'new', date: d })}
-                className={`relative flex h-[4.5rem] cursor-pointer flex-col items-start justify-between border-r border-b border-gray-1 p-2 text-left [&:nth-child(7n+1)]:border-l ${
+                className={`relative flex h-[4.5rem] cursor-pointer flex-col items-start justify-between border-e border-b border-gray-1 p-2 text-start [&:nth-child(7n+1)]:border-s ${
                   isToday
                     ? 'bg-ink text-paper'
                     : inMonth

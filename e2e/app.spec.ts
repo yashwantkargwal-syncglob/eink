@@ -14,6 +14,7 @@ const PAGES = [
   { key: '3', id: 'calendar', marker: 'Back to today' },
   { key: '4', id: 'notes', marker: 'New note' },
   { key: '5', id: 'focus', marker: 'Long break after 4 focus sessions' },
+  { key: '6', id: 'progress', marker: 'Did these happen?' },
   { key: ',', id: 'settings', marker: 'Keyboard shortcuts' }
 ] as const
 
@@ -164,13 +165,46 @@ test('a weekly event repeats, and one occurrence can be deleted on its own', asy
 test('switching the language translates the app instantly', async () => {
   await page.keyboard.press(',')
   await expectOnlyPage('settings')
-  await page.getByRole('group', { name: 'Language' }).getByRole('button', { name: 'हिन्दी' }).click()
+  await page.getByLabel('Language', { exact: true }).selectOption('hi')
   await expect(page.locator('html')).toHaveAttribute('lang', 'hi')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('सेटिंग्स')
-  await page.getByRole('group', { name: 'भाषा' }).getByRole('button', { name: 'தமிழ்' }).click()
+  await page.getByLabel('भाषा', { exact: true }).selectOption('ta')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('அமைப்புகள்')
-  await page.getByRole('group', { name: 'மொழி' }).getByRole('button', { name: 'English' }).click()
+  // Urdu is written right to left: the whole layout mirrors.
+  await page.getByLabel('மொழி', { exact: true }).selectOption('ur')
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ur')
+  await page.getByLabel('زبان', { exact: true }).selectOption('hinglish')
+  await expect(page.locator('html')).toHaveAttribute('dir', 'ltr')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'hi-Latn')
+  await page.getByLabel(/^(Language|Bhasha|Bhaasha)$/).selectOption('en')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings')
+})
+
+test('Progress counts ticked tasks and asks about past events', async () => {
+  await blur()
+  await page.keyboard.press('6')
+  await expectOnlyPage('progress')
+  const count = async (): Promise<number> =>
+    Number((await page.getByTestId('progress-total').textContent())?.match(/\d+/)?.[0] ?? NaN)
+  const before = await count()
+
+  // The sample "Book club" was three days ago and has no answer yet.
+  const row = page.getByTestId('review-row').filter({ hasText: 'Book club' })
+  await expect(row).toHaveCount(1)
+  await row.getByRole('button', { name: 'Done', exact: true }).click()
+  await expect(row).toHaveCount(0)
+
+  await page.keyboard.press('2')
+  await expectOnlyPage('tasks')
+  await page.getByRole('checkbox', { name: /Water the ferns/ }).click()
+  await blur()
+  await page.keyboard.press('6')
+  await expectOnlyPage('progress')
+  await expect.poll(count).toBeGreaterThanOrEqual(before + 1)
+  await expect(page.getByTestId('progress-bar')).toHaveCount(7)
+  await page.getByRole('group', { name: 'Period' }).getByRole('button', { name: 'Month' }).click()
+  await expect.poll(() => page.getByTestId('progress-bar').count()).toBeGreaterThanOrEqual(28)
 })
 
 test('M opens and closes the always-on-top mini clock', async () => {

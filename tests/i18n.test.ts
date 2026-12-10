@@ -1,17 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import en from '../src/shared/locales/en.json'
-import hi from '../src/shared/locales/hi.json'
-import ta from '../src/shared/locales/ta.json'
-import { createFormatter, createTranslator, describeRule, resolveLocale } from '@shared/i18n'
+import { createFormatter, createTranslator, describeRule, LOCALE_CODES, LOCALES, resolveLocale } from '@shared/i18n'
 
 const placeholders = (s: string): string[] => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort()
 
 describe('locale files', () => {
   const enKeys = Object.keys(en).sort()
-  for (const [name, file] of [
-    ['hi', hi],
-    ['ta', ta]
-  ] as const) {
+  for (const [name, file] of Object.entries(LOCALES).filter(([code]) => code !== 'en')) {
     it(`${name}.json has exactly the same keys as en.json`, () => {
       expect(Object.keys(file).sort()).toEqual(enKeys)
     })
@@ -49,6 +44,67 @@ describe('translator', () => {
     expect(resolveLocale('system', 'ta')).toBe('ta')
     expect(resolveLocale('system', 'de-DE')).toBe('en')
     expect(resolveLocale('ta', 'en-US')).toBe('ta')
+    expect(resolveLocale('system', 'bn-BD')).toBe('bn')
+    expect(resolveLocale('system', 'ur-PK')).toBe('ur')
+    expect(resolveLocale('system', 'pa-Guru-IN')).toBe('pa')
+    expect(resolveLocale('system', 'as')).toBe('as')
+    // Hinglish is only ever chosen by hand.
+    expect(resolveLocale('system', 'hinglish')).toBe('en')
+    expect(resolveLocale('hinglish', 'en-US')).toBe('hinglish')
+  })
+
+  it('has every language in the settings list, with its own name', () => {
+    expect(LOCALE_CODES).toHaveLength(14)
+    expect(new Set(LOCALE_CODES)).toEqual(new Set(Object.keys(LOCALES)))
+  })
+
+  it('writes each language in its own script', () => {
+    const script: Record<string, RegExp> = {
+      hi: /[\u0900-\u097F]/,
+      mr: /[\u0900-\u097F]/,
+      bn: /[\u0980-\u09FF]/,
+      as: /[\u0980-\u09FF]/,
+      te: /[\u0C00-\u0C7F]/,
+      ta: /[\u0B80-\u0BFF]/,
+      gu: /[\u0A80-\u0AFF]/,
+      ur: /[\u0600-\u06FF]/,
+      kn: /[\u0C80-\u0CFF]/,
+      or: /[\u0B00-\u0B7F]/,
+      ml: /[\u0D00-\u0D7F]/,
+      pa: /[\u0A00-\u0A7F]/
+    }
+    for (const [code, re] of Object.entries(script)) {
+      expect(createTranslator(code as never).t('page.tasks'), code).toMatch(re)
+    }
+    // Assamese uses its own letters ৰ and ৱ, never the Bengali র.
+    const asText = Object.values(LOCALES.as).join(' ')
+    expect(asText).toMatch(/ৰ/)
+    expect(asText).not.toMatch(/র/)
+    // Hinglish is Latin script only.
+    expect(Object.values(LOCALES.hinglish).join(' ')).not.toMatch(/[\u0900-\u097F]/)
+  })
+})
+
+describe('formatter for languages missing in Chromium', () => {
+  it('formats Odia, Assamese and Punjabi from bundled names, the same everywhere', () => {
+    const d = '2026-12-10'
+    const or = createFormatter(createTranslator('or'))
+    expect(or.longDate(d)).toBe('ଗୁରୁବାର, ଡିସେମ୍ବର 10, 2026')
+    expect(or.shortDate(d, d)).toBe('ଗୁରୁ, ଡିସେମ୍ବର 10')
+    expect(or.time('15:05', true)).toBe('3:05 PM')
+    const as = createFormatter(createTranslator('as'))
+    expect(as.longDate(d)).toBe('বৃহস্পতিবাৰ, 10 ডিচেম্বৰ, 2026')
+    expect(as.shortDate(d, '2025-01-01')).toBe('বৃহ, 10 ডিচে 2026')
+    expect(as.timeParts(new Date(2026, 0, 1, 9, 5), true)).toEqual({
+      main: '9.05',
+      period: 'পূৰ্বাহ্ন',
+      periodFirst: true
+    })
+    expect(as.time('21:30', false)).toBe('21:30')
+    const pa = createFormatter(createTranslator('pa'))
+    expect(pa.longDate(d)).toBe('ਵੀਰਵਾਰ, 10 ਦਸੰਬਰ 2026')
+    expect(pa.monthName(1)).toBe('ਫ਼ਰਵਰੀ')
+    expect(pa.weekdayHeaders('mon')[0]).toBe('ਸੋਮ')
   })
 })
 

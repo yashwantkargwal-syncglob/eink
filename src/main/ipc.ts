@@ -196,6 +196,17 @@ export function registerIpc(deps: IpcDeps): void {
   /* focus */
   handle('focus:list', (since) => repos.focus.list(v.sinceIso(since)))
 
+  handle('checkins:list', (since) => repos.checkins.list(v.isoDate(since, 'since')))
+  handle('checkins:set', function (eventId, date, status) {
+    return changed(this, repos.checkins.set(v.id(eventId), v.isoDate(date, 'date'), v.checkinStatus(status)))
+  })
+  handle('progress:get', (from, to) => {
+    const a = v.isoDate(from, 'from')
+    const b = v.isoDate(to, 'to')
+    if (b < a) throw new v.ValidationError('"to" must not be before "from"')
+    return repos.progress.get(a, b)
+  })
+
   /* settings */
   handle('settings:get', () => repos.settings.getAll())
   handle('settings:set', function (patch) {

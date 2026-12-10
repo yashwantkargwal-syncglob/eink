@@ -8,6 +8,7 @@ import { CalendarPage } from './pages/CalendarPage'
 import { ClockPage } from './pages/ClockPage'
 import { FocusPage } from './pages/FocusPage'
 import { NotesPage } from './pages/NotesPage'
+import { ProgressPage } from './pages/ProgressPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { TasksPage } from './pages/TasksPage'
 import {
@@ -33,6 +34,8 @@ function renderPage(page: Page): React.JSX.Element {
       return <NotesPage />
     case 'focus':
       return <FocusPage />
+    case 'progress':
+      return <ProgressPage />
     case 'settings':
       return <SettingsPage />
   }

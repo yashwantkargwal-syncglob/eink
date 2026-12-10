@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { htmlLang, RTL_LOCALES } from '@shared/i18n'
 import type { ResolvedTheme, Settings } from '@shared/types'
 import { localeOf } from '../i18n'
 
@@ -24,7 +25,9 @@ export function useAppearance(settings: Settings): ResolvedTheme {
     root.dataset.theme = resolved
     root.dataset.font = settings.typeface
     root.dataset.size = settings.textSize
-    root.lang = localeOf(settings.language)
+    const locale = localeOf(settings.language)
+    root.lang = htmlLang(locale)
+    root.dir = RTL_LOCALES.has(locale) ? 'rtl' : 'ltr'
   }, [resolved, settings.typeface, settings.textSize, settings.language])
 
   return resolved

@@ -4,7 +4,9 @@ import {
   type BackupCounts,
   type BackupData,
   type CalendarEvent,
+  type CheckinStatus,
   type EditScope,
+  type EventCheckin,
   type EventCreate,
   type EventRemoveResult,
   type EventUpdate,
@@ -15,10 +17,12 @@ import {
   type NoteCreate,
   type NoteUpdate,
   type Priority,
+  type ProgressData,
   type Settings,
   type Subscription,
   type SubscriptionCreate,
   type Task,
+  type TaskCompletion,
   type TaskCreate,
   type TaskUpdate
 } from '@shared/types'
@@ -36,6 +40,14 @@ interface TaskRow {
   priority: number
   due_date: string | null
   created_at: string
+  updated_at: string
+}
+
+interface CheckinRow {
+  event_id: number | null
+  date: string
+  title: string
+  status: string
   updated_at: string
 }
 
@@ -122,6 +134,14 @@ function addExdate(list: readonly string[], date: string): string[] {
   return [...new Set([...list, date])].sort()
 }
 
+const toCheckin = (r: CheckinRow): EventCheckin => ({
+  event_id: r.event_id,
+  date: r.date,
+  title: r.title,
+  status: (r.status === 'done' ? 'done' : 'missed') as CheckinStatus,
+  updated_at: r.updated_at
+})
+
 const toFocus = (r: FocusRow): FocusSession => ({
   id: r.id,
   mode: r.mode as FocusMode,
@@ -150,6 +170,21 @@ export function createRepos(db: Db, clock: Clock = () => new Date()) {
     delDone: db.prepare('DELETE FROM tasks WHERE done = 1')
   }
 
+  // Ticking a task off is logged in task_completions. Deleting the task keeps the log row (a trigger
+  // sets its task_id to NULL), so Progress still counts tasks that were cleared away.
+  const logStmts = {
+    add: db.prepare('INSERT INTO task_completions (task_id, title, done_at) VALUES (?, ?, ?)'),
+    delForTask: db.prepare('DELETE FROM task_completions WHERE task_id = ?'),
+    hasForTask: db.prepare<[number], { n: number }>('SELECT COUNT(*) AS n FROM task_completions WHERE task_id = ?'),
+    reattach: db.prepare(
+      'UPDATE task_completions SET task_id = @id WHERE id = (SELECT MAX(id) FROM task_completions WHERE task_id IS NULL AND title = @title)'
+    ),
+    between: db.prepare<[string, string], TaskCompletion>(
+      'SELECT task_id, title, done_at FROM task_completions WHERE done_at >= ? AND done_at < ? ORDER BY done_at'
+    ),
+    all: db.prepare<[], TaskCompletion>('SELECT task_id, title, done_at FROM task_completions ORDER BY id')
+  }
+
   const insertTaskRow = (t: Task): void => {
     taskStmts.insertWithId.run({ ...t, done: t.done ? 1 : 0 })
   }
@@ -176,6 +211,8 @@ export function createRepos(db: Db, clock: Clock = () => new Date()) {
       if (!cur) throw new Error(`Task ${id} not found`)
       const next: Task = { ...cur, ...patch, updated_at: now() }
       insertTaskRow(next)
+      if (!cur.done && next.done) logStmts.add.run(id, next.title, next.updated_at)
+      else if (cur.done && !next.done) logStmts.delForTask.run(id)
       return next
     },
     remove(id: number): Task | null {
@@ -183,8 +220,14 @@ export function createRepos(db: Db, clock: Clock = () => new Date()) {
       if (cur) taskStmts.del.run(id)
       return cur
     },
+    /** Undo of a delete: puts tasks back and re-links their completion to the log. */
     restore: db.transaction((list: Task[]): Task[] => {
-      for (const t of list) insertTaskRow(t)
+      for (const t of list) {
+        insertTaskRow(t)
+        if (!t.done || logStmts.hasForTask.get(t.id)!.n > 0) continue
+        if (logStmts.reattach.run({ id: t.id, title: t.title }).changes === 0)
+          logStmts.add.run(t.id, t.title, t.updated_at)
+      }
       return list.map((t) => tasks.get(t.id)!)
     }),
     clearCompleted: db.transaction((): Task[] => {
@@ -297,7 +340,7 @@ export function createRepos(db: Db, clock: Clock = () => new Date()) {
         if (scope === 'this') {
           writeEvent({ ...cur, exdates: addExdate(cur.exdates, occ) })
           const { rrule: _ignored, ...single } = patch
-          insertEvent(
+          const moved = insertEvent(
             cleanEvent({
               ...cur,
               ...single,
@@ -308,6 +351,8 @@ export function createRepos(db: Db, clock: Clock = () => new Date()) {
               created_at: now()
             })
           )
+          // The answer to "was it completed?" follows the occurrence to its new event.
+          ckStmts.move.run({ from: cur.id, to: moved.id, date: occ, newDate: moved.date })
           if (!hasOccurrences({ ...cur, exdates: addExdate(cur.exdates, occ) })) evStmts.del.run(cur.id)
           return events.list()
         }
@@ -315,10 +360,8 @@ export function createRepos(db: Db, clock: Clock = () => new Date()) {
         // "following": end the old series the day before, start a new series from this occurrence.
         const ending = ruleEndingBefore(cur.date, cur.rrule, occ)
         const continuing = patch.rrule !== undefined ? patch.rrule : ruleContinuingFrom(cur.date, cur.rrule, occ)
-        if (ending === null) evStmts.del.run(cur.id)
-        else writeEvent({ ...cur, rrule: ending, exdates: cur.exdates.filter((d) => d < occ) })
         const startDate = patch.date ?? occ
-        insertEvent(
+        const created = insertEvent(
           cleanEvent({
             ...cur,
             ...patch,
@@ -329,6 +372,13 @@ export function createRepos(db: Db, clock: Clock = () => new Date()) {
             created_at: now()
           })
         )
+        // Answers for this and later occurrences move to the new series (shifted if it moved).
+        const shift = diffDays(occ, startDate)
+        for (const c of ckStmts.forEventFrom.all(cur.id, occ)) {
+          ckStmts.move.run({ from: cur.id, to: created.id, date: c.date, newDate: addDays(c.date, shift) })
+        }
+        if (ending === null) evStmts.del.run(cur.id)
+        else writeEvent({ ...cur, rrule: ending, exdates: cur.exdates.filter((d) => d < occ) })
         return events.list()
       }
     ),
@@ -361,6 +411,7 @@ export function createRepos(db: Db, clock: Clock = () => new Date()) {
       for (const e of list) {
         ownEvent(e.id) // never overwrite a linked calendar's event
         writeEvent({ ...e, subscription_id: null })
+        ckStmts.reattach.run({ id: e.id, title: e.title })
       }
       return list.map((e) => events.get(e.id)!)
     }),
@@ -390,6 +441,64 @@ export function createRepos(db: Db, clock: Clock = () => new Date()) {
       }
       return { added, updated }
     })
+  }
+
+  /* ---------------- check-ins ("was it completed?") ---------------- */
+  // Deleting an event keeps its answers (a trigger sets event_id to NULL), so Progress stays right.
+  const ckStmts = {
+    since: db.prepare<[string], CheckinRow>(
+      'SELECT event_id, date, title, status, updated_at FROM event_checkins WHERE date >= ? ORDER BY date, id'
+    ),
+    between: db.prepare<[string, string], CheckinRow>(
+      'SELECT event_id, date, title, status, updated_at FROM event_checkins WHERE date >= ? AND date <= ? ORDER BY date, id'
+    ),
+    all: db.prepare<[], CheckinRow>('SELECT event_id, date, title, status, updated_at FROM event_checkins ORDER BY id'),
+    get: db.prepare<[number, string], CheckinRow>(
+      'SELECT event_id, date, title, status, updated_at FROM event_checkins WHERE event_id = ? AND date = ?'
+    ),
+    upsert: db.prepare(
+      `INSERT INTO event_checkins (event_id, date, title, status, updated_at) VALUES (@event_id, @date, @title, @status, @updated_at)
+       ON CONFLICT(event_id, date) WHERE event_id IS NOT NULL
+       DO UPDATE SET title = excluded.title, status = excluded.status, updated_at = excluded.updated_at`
+    ),
+    insertRaw: db.prepare(
+      'INSERT OR IGNORE INTO event_checkins (event_id, date, title, status, updated_at) VALUES (@event_id, @date, @title, @status, @updated_at)'
+    ),
+    del: db.prepare('DELETE FROM event_checkins WHERE event_id = ? AND date = ?'),
+    forEventFrom: db.prepare<[number, string], CheckinRow>(
+      'SELECT event_id, date, title, status, updated_at FROM event_checkins WHERE event_id = ? AND date >= ? ORDER BY date DESC'
+    ),
+    move: db.prepare(
+      'UPDATE OR REPLACE event_checkins SET event_id = @to, date = @newDate WHERE event_id = @from AND date = @date'
+    ),
+    reattach: db.prepare('UPDATE OR IGNORE event_checkins SET event_id = @id WHERE event_id IS NULL AND title = @title')
+  }
+
+  const checkins = {
+    list(sinceDate: string): EventCheckin[] {
+      return ckStmts.since.all(sinceDate).map(toCheckin)
+    },
+    get(eventId: number, date: string): EventCheckin | null {
+      const r = ckStmts.get.get(eventId, date)
+      return r ? toCheckin(r) : null
+    },
+    /**
+     * Answers "was it completed?" for one occurrence; null clears the answer. Works for linked
+     * (read-only) events too: the answer is the user's own data, not part of the event.
+     */
+    set(eventId: number, date: string, status: CheckinStatus | null): EventCheckin | null {
+      const ev = events.get(eventId)
+      if (!ev) throw new Error(`Event ${eventId} not found`)
+      const rule = tryParseRRule(ev.rrule)
+      const occurs = rule ? occurrenceDates(ev.date, rule, date, date, ev.exdates).length > 0 : ev.date === date
+      if (!occurs) throw new Error(`Event ${eventId} has no occurrence on ${date}`)
+      if (status === null) {
+        ckStmts.del.run(eventId, date)
+        return null
+      }
+      ckStmts.upsert.run({ event_id: eventId, date, title: ev.title, status, updated_at: now() })
+      return checkins.get(eventId, date)
+    }
   }
 
   /* ---------------- linked calendars ---------------- */
@@ -553,6 +662,26 @@ export function createRepos(db: Db, clock: Clock = () => new Date()) {
     }
   }
 
+  /* ---------------- progress ---------------- */
+  const progress = {
+    /**
+     * Raw history for the local dates from..to (inclusive). Timestamps are UTC, so the range is
+     * widened by a day on each side; the renderer buckets by local date.
+     */
+    get(from: string, to: string): ProgressData {
+      const lo = `${addDays(from, -1)}T00:00:00.000Z`
+      const hi = `${addDays(to, 2)}T00:00:00.000Z`
+      return {
+        completions: logStmts.between.all(lo, hi),
+        checkins: ckStmts.between.all(from, to).map(toCheckin),
+        focus: focusStmts.since
+          .all(lo)
+          .filter((f) => f.ended_at < hi)
+          .map(toFocus)
+      }
+    }
+  }
+
   /* ---------------- settings ---------------- */
   const setStmts = {
     all: db.prepare<[], { key: string; value: string }>('SELECT key, value FROM settings'),
@@ -601,20 +730,25 @@ export function createRepos(db: Db, clock: Clock = () => new Date()) {
     exportAll(): BackupData {
       return {
         app: 'paperboard',
-        version: 3,
+        version: 4,
         exported_at: now(),
         tasks: tasks.list(),
         events: events.ownList(),
         notes: notes.list(),
         focus_sessions: focus.all(),
         settings: settings.getAll(),
-        subscriptions: subscriptions.list().map(({ name, url }) => ({ name, url }))
+        subscriptions: subscriptions.list().map(({ name, url }) => ({ name, url })),
+        task_completions: logStmts.all.all(),
+        // Answers for linked calendars' events are kept only while the event exists locally;
+        // after an import those events get new ids, so their answers are stored detached.
+        event_checkins: ckStmts.all.all().map(toCheckin)
       }
     },
     /** Deletes all user data. Keeps internal keys such as window position unless `everything` is set. */
     clear: db.transaction((everything = false): void => {
       db.exec(
-        'DELETE FROM tasks; DELETE FROM events; DELETE FROM notes; DELETE FROM focus_sessions; DELETE FROM subscriptions;'
+        `DELETE FROM tasks; DELETE FROM events; DELETE FROM notes; DELETE FROM focus_sessions; DELETE FROM subscriptions;
+         DELETE FROM task_completions; DELETE FROM event_checkins;`
       )
       if (everything) setStmts.delAll.run()
       else {
@@ -629,6 +763,13 @@ export function createRepos(db: Db, clock: Clock = () => new Date()) {
       for (const sub of b.subscriptions) if (!subscriptions.hasUrl(sub.url)) subscriptions.add(sub)
       for (const n of b.notes) noteStmts.insertWithId.run(n)
       for (const s of b.focus_sessions) focusStmts.insertWithId.run({ ...s, completed: s.completed ? 1 : 0 })
+      const ownIds = new Set(b.events.map((e) => e.id))
+      for (const c of b.task_completions) logStmts.add.run(c.task_id, c.title, c.done_at)
+      for (const c of b.event_checkins) {
+        // Answers that belonged to linked calendars' events are kept, detached from any event.
+        const eventId = c.event_id !== null && ownIds.has(c.event_id) ? c.event_id : null
+        ckStmts.insertRaw.run({ ...c, event_id: eventId })
+      }
       settings.set(b.settings)
       return {
         tasks: b.tasks.length,
@@ -647,7 +788,7 @@ export function createRepos(db: Db, clock: Clock = () => new Date()) {
     }
   }
 
-  return { tasks, events, subscriptions, notes, focus, settings, data }
+  return { tasks, events, checkins, subscriptions, notes, focus, progress, settings, data }
 }
 
 export type Repos = ReturnType<typeof createRepos>

@@ -21,7 +21,14 @@ Also included:
   instead of duplicating). Export all events as one .ics file.
 - **Google Calendar, one way:** paste the calendar's secret iCal address and its events appear
   (read-only), refreshed every 30 minutes.
-- **Languages:** English, हिन्दी (Hindi) and தமிழ் (Tamil), with a hand-written i18n layer (no library).
+- **Event notifications:** a reminder before each event (off, at start, or 5/10/15/30 minutes
+  before), and when an event ends a notification asks _"Was it completed?"_ with **Done / Not done**
+  buttons. Past events can also be ticked off in the Calendar.
+- **Progress page (`6`):** things done per week or month (tasks ticked off, events completed, focus
+  sessions), compared with the period before, the event completion rate, focus time, a streak, a
+  per-day bar chart, and a _"Did these happen?"_ list of past events that have no answer yet.
+- **14 languages:** English, हिन्दी, Hinglish, বাংলা, मराठी, తెలుగు, தமிழ், ગુજરાતી, اردو (right to left),
+  ಕನ್ನಡ, ଓଡ଼ିଆ, മലയാളം, ਪੰਜਾਬੀ and অসমীয়া, with a hand-written i18n layer (no library).
 - **Mini clock:** a small always-on-top window with the time, the focus timer and the next event (`M`).
 - **Auto-update** from GitHub Releases in the installed app, and GitHub Actions for CI and releases.
 
@@ -86,15 +93,15 @@ Schema changes go through the versioned migrations in `src/main/db/migrations.ts
 
 ## Keyboard shortcuts
 
-| Key            | Action                                       |
-| -------------- | -------------------------------------------- |
-| `1` – `5`      | Clock, Tasks, Calendar, Notes, Focus         |
-| `,`            | Open settings                                |
-| `Esc`          | Close settings or a dialog                   |
-| `N`            | New task (opens Tasks and focuses the input) |
-| `M`            | Open / close the mini clock                  |
-| `Space`        | Start / pause the timer (on Focus)           |
-| `Ctrl/Cmd + F` | Search tasks                                 |
+| Key            | Action                                         |
+| -------------- | ---------------------------------------------- |
+| `1` – `6`      | Clock, Tasks, Calendar, Notes, Focus, Progress |
+| `,`            | Open settings                                  |
+| `Esc`          | Close settings or a dialog                     |
+| `N`            | New task (opens Tasks and focuses the input)   |
+| `M`            | Open / close the mini clock                    |
+| `Space`        | Start / pause the timer (on Focus)             |
+| `Ctrl/Cmd + F` | Search tasks                                   |
 
 Shortcuts are ignored while you type in a text field (except `Ctrl/Cmd + F`).
 
@@ -103,19 +110,47 @@ Shortcuts are ignored while you type in a text field (except `Ctrl/Cmd + F`).
 The app has its own small translation layer in [src/shared/i18n.ts](src/shared/i18n.ts), used by
 both the main process (tray, menu, dialogs, notifications) and the UI.
 
-- Messages live in flat JSON files: [en.json](src/shared/locales/en.json),
-  [hi.json](src/shared/locales/hi.json) and [ta.json](src/shared/locales/ta.json). Keys are
-  dotted (`tasks.clearCompleted`), placeholders look like `{count}`.
+- Messages live in flat JSON files in [src/shared/locales](src/shared/locales): `en.json`
+  (the source), `hi.json`, `hinglish.json`, `bn.json`, `mr.json`, `te.json`, `ta.json`, `gu.json`,
+  `ur.json`, `kn.json`, `or.json`, `ml.json`, `pa.json`, `as.json`. Keys are dotted
+  (`tasks.clearCompleted`), placeholders look like `{count}`.
 - Plurals use `key.one` / `key.other` and `Intl.PluralRules`. Month and weekday names, dates and
-  times come from `Intl.DateTimeFormat`, so they are correct in every language without being in
-  the JSON files.
-- Settings → Language: System (follows the computer), English, हिन्दी, தமிழ். It switches instantly.
-- Hindi and Tamil text uses the bundled Noto Serif/Sans Devanagari and Tamil fonts.
+  times come from `Intl.DateTimeFormat`. Chromium has no date data for Odia and Assamese and broken
+  data for Punjabi, so those three use names generated from CLDR in
+  [locale-dates.ts](src/shared/locale-dates.ts). Digits are always 0–9.
+- Settings → Language is a list: System (follows the computer), then every language in its own
+  script. It switches instantly. Hinglish is never picked by "System".
+- Urdu sets `dir="rtl"`: the layout uses logical CSS (`ms-`, `pe-`, `border-s`, `text-start`), so
+  it mirrors; times and numbers stay left to right.
+- Fonts: Noto Serif/Sans Devanagari and Tamil, Noto Sans Bengali (also Assamese), Telugu, Gujarati,
+  Kannada, Oriya, Malayalam, Gurmukhi and Noto Naskh Arabic (Urdu), each only its own script subset.
+- The translations other than English were written with AI assistance and checked by script for
+  keys, placeholders and script, not by native speakers. Please report wording that sounds wrong.
+
+Check a translation file: `node scripts/check-locale.mjs <code>` (same keys in the same order, same
+`{placeholders}`, nothing empty). A unit test runs the same checks for every language.
 
 **Adding a language:** copy `en.json` to `xx.json`, translate the values, then add `'xx'` to the
 `Locale` type and `SETTING_VALUES.language` in `src/shared/types.ts`, and to `LOCALES`,
-`LOCALE_TAGS` and `LANGUAGE_NAMES` in `src/shared/i18n.ts`. A unit test fails if a file is missing
-a key or a `{placeholder}`.
+`LOCALE_CODES`, `LOCALE_TAGS` and `LANGUAGE_NAMES` in `src/shared/i18n.ts`.
+
+## Event notifications and Progress
+
+- **Reminders** (Settings → Notifications → Event reminders): one notification per occurrence,
+  before it starts. All-day events are announced at 08:00.
+- **"Was it completed?"** (Settings → Notifications → Ask if done): when an event ends (its end time,
+  or one hour after the start, or 18:00 for all-day events), a notification asks with **Done** and
+  **Not done** buttons. The answer is saved at once; clicking the notification opens Progress.
+  Linux notifications have no buttons, so answer on the Progress page there.
+- Notifications are only shown close to their time (a reminder up to 5 minutes late, a question up to
+  2 hours after the end), at most 4 at once, so starting the app never floods you. Anything missed is
+  listed on the Progress page under _"Did these happen?"_ (last 14 days). What was shown is
+  remembered across restarts.
+- **Progress** counts tasks ticked off (a log in `task_completions`, kept when a task is deleted or
+  cleared), events answered _Done_ (`event_checkins`, also kept when the event is deleted) and
+  completed focus sessions. Answers work for linked Google events too; they stay on this computer.
+- Backups (version 4) include both tables. Older backups count each done task as done when it was
+  last changed.
 
 ## Repeating events and .ics
 
@@ -174,11 +209,12 @@ macOS auto-update needs a signed app, so it is switched off there until you add 
 
 What was removed, all in [electron-builder.yml](electron-builder.yml):
 
-- **Chromium languages:** only `en-US`, `hi` and `ta` are shipped (`electronLanguages`), not 55.
+- **Chromium languages:** only the app's languages that Chromium has (`en-US`, `hi`, `ta`, `bn`, `gu`,
+  `kn`, `ml`, `mr`, `te`, `ur`) are shipped (`electronLanguages`), not 55.
 - **DirectX shader compiler** (`dxcompiler.dll`, `dxil.dll`, ~25 MB): only used by WebGPU, removed by
   [scripts/after-pack.cjs](scripts/after-pack.cjs).
 - **Other platforms' SQLite binaries:** better-sqlite3 ships 8 prebuilt binaries; each installer keeps one.
-- **Fonts:** only `.woff2` files and only the Latin, Devanagari and Tamil subsets.
+- **Fonts:** only `.woff2` files and only the Latin subsets and each Indian script / Arabic subset.
 - **Bundled code:** the renderer and main process are minified, and electron-updater is bundled into
   the main script instead of being shipped with its dependencies.
 - `compression: maximum` for the installer.
@@ -200,9 +236,10 @@ src/
     mini.ts      Always-on-top mini clock window
     updater.ts   Auto-update through electron-updater
     i18n.ts      Language for tray, menus, dialogs and notifications
+    reminders.ts Event reminders and "Was it completed?" notifications
   preload/       contextBridge: typed window.api (no Node in the renderer)
   renderer/      React UI
-    pages/       Clock, Tasks, Calendar, Notes, Focus, Settings
+    pages/       Clock, Tasks, Calendar, Notes, Focus, Progress, Settings
     components/  Shell (title/status/tab bar, flash overlay, toast), controls, analog clock,
                  dialogs (event editor, custom repeat, "this / following / all")
     MiniApp.tsx  The mini clock window (same page, loaded with #mini)
@@ -211,7 +248,9 @@ src/
     store/       zustand stores and actions
     styles/      Tailwind v4 theme tokens and e-paper rules
   shared/        Types, IPC contract, date and task helpers, validation (used by all sides)
-    locales/     en.json, hi.json, ta.json
+    locales/     en.json and 13 translations
+    locale-dates.ts  Month/weekday names for Odia, Assamese, Punjabi (missing in Chromium)
+    progress.ts  Progress numbers: periods, per-day counts, streak, unanswered events
     i18n.ts      Translator, plurals, Intl date formatting, repeat-rule descriptions
     recurrence.ts  RRULE parsing and expansion, Google-style presets, series splitting
     ics.ts       .ics import and export
@@ -285,6 +324,10 @@ If the app shows "could not open its database" or an error mentioning `NODE_MODU
 - Timed events are stored in local time without a time zone. Events imported from other zones are
   converted to your zone at import time.
 - The quote of the day is in English in every language.
+- Translations were not reviewed by native speakers (see Languages). Some grammar is kept neutral on
+  purpose, e.g. Urdu ordinals use one gender ("پہلے") for every weekday.
+- Event notifications need the app running (open or in the tray); they do not start the app.
 - The date and time inputs use the system's native pickers, whose pop-ups follow the OS style.
-- Closing the window quits the app on Windows and Linux, unless the focus timer is running; then it
-  keeps running in the tray. On macOS the app stays in the dock, as usual.
+- Closing the window quits the app on Windows and Linux, unless the focus timer is running or event
+  notifications are switched on; then it keeps running in the tray (quit from the tray menu). On
+  macOS the app stays in the dock, as usual.

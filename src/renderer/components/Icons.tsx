@@ -57,6 +57,15 @@ export const FocusIcon = (p: IconProps): React.JSX.Element => (
   </Svg>
 )
 
+export const ProgressIcon = (p: IconProps): React.JSX.Element => (
+  <Svg {...p}>
+    <path d="M3.5 20.5h17" />
+    <rect x="5" y="13" width="3.5" height="7.5" />
+    <rect x="10.25" y="8.5" width="3.5" height="12" />
+    <rect x="15.5" y="4" width="3.5" height="16.5" />
+  </Svg>
+)
+
 export const SettingsIcon = (p: IconProps): React.JSX.Element => (
   <Svg {...p}>
     <path d="M4 6.5h9M17 6.5h3M4 12h3M11 12h9M4 17.5h11M19 17.5h1" />

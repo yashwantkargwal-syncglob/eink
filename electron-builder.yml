@@ -23,6 +23,13 @@ electronLanguages:
   - en-US
   - hi
   - ta
+  - bn
+  - gu
+  - kn
+  - ml
+  - mr
+  - te
+  - ur
 compression: maximum
 # Removes the DirectX shader compiler (only used by WebGPU) on Windows. See scripts/after-pack.cjs.
 afterPack: scripts/after-pack.cjs

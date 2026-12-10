@@ -100,7 +100,7 @@ describe('linked calendars repository', () => {
     repos.events.create({ date: '2026-12-10', title: 'Mine' })
 
     const b = repos.data.exportAll()
-    expect(b.version).toBe(3)
+    expect(b.version).toBe(4)
     expect(b.events.map((e) => e.title)).toEqual(['Mine'])
     expect(b.subscriptions).toEqual([{ name: 'Work', url: URL_A }])
 

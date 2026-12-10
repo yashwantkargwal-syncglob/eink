@@ -4,7 +4,16 @@ import { useCountdown, useNow } from '../hooks/useNow'
 import { useI18n } from '../i18n'
 import { useData } from '../store/data'
 import { dismissToast, navigate, useUi } from '../store/ui'
-import { CalendarIcon, ClockIcon, CloseIcon, FocusIcon, NotesIcon, SettingsIcon, TasksIcon } from './Icons'
+import {
+  CalendarIcon,
+  ClockIcon,
+  CloseIcon,
+  FocusIcon,
+  NotesIcon,
+  ProgressIcon,
+  SettingsIcon,
+  TasksIcon
+} from './Icons'
 
 /* ---------------- Title bar ---------------- */
 
@@ -36,7 +45,7 @@ function SavedIndicator(): React.JSX.Element {
   // Both labels are laid out invisibly in the same grid cell, so the width fits the longer one
   // in every language and switching between them never shifts the layout.
   return (
-    <span className="grid text-right font-sans text-xs text-gray-3">
+    <span className="grid text-end font-sans text-xs text-gray-3">
       <span className="invisible col-start-1 row-start-1" aria-hidden="true">
         {t('common.saving')}
       </span>
@@ -107,7 +116,8 @@ const TABS: { page: Exclude<Page, 'settings'>; key: string; Icon: (p: { size?: n
   { page: 'tasks', key: '2', Icon: TasksIcon },
   { page: 'calendar', key: '3', Icon: CalendarIcon },
   { page: 'notes', key: '4', Icon: NotesIcon },
-  { page: 'focus', key: '5', Icon: FocusIcon }
+  { page: 'focus', key: '5', Icon: FocusIcon },
+  { page: 'progress', key: '6', Icon: ProgressIcon }
 ]
 
 export function TabBar(): React.JSX.Element {
@@ -115,7 +125,7 @@ export function TabBar(): React.JSX.Element {
   const pageTurn = useData((s) => s.settings.pageTurn)
   const { t } = useI18n()
   return (
-    <nav aria-label={t('tabs.label')} className="grid h-16 shrink-0 grid-cols-5 border-t-2 border-ink bg-paper">
+    <nav aria-label={t('tabs.label')} className="grid h-16 shrink-0 grid-cols-6 border-t-2 border-ink bg-paper">
       {TABS.map(({ page: p, key, Icon }, i) => {
         const active = page === p
         const label = t(`page.${p}`)
@@ -127,7 +137,7 @@ export function TabBar(): React.JSX.Element {
             title={`${label} (${key})`}
             onClick={() => navigate(p, pageTurn)}
             className={`flex cursor-pointer flex-col items-center justify-center gap-1 font-sans text-xs font-semibold ${
-              i > 0 ? 'border-l-2 border-ink' : ''
+              i > 0 ? 'border-s-2 border-ink' : ''
             } ${active ? 'bg-ink text-paper' : 'bg-paper text-ink hover:bg-gray-1'}`}
           >
             <Icon size={22} />
@@ -179,12 +189,12 @@ export function ToastHost(): React.JSX.Element {
       {toast && (
         <div
           role={toast.kind === 'error' ? 'alert' : 'status'}
-          className={`pointer-events-auto flex min-h-12 max-w-xl items-center gap-3 border-2 border-ink py-1 pl-4 pr-1 font-sans text-sm ${
+          className={`pointer-events-auto flex min-h-12 max-w-xl items-center gap-3 border-2 border-ink py-1 ps-4 pe-1 font-sans text-sm ${
             toast.kind === 'error' ? 'bg-paper font-semibold' : 'bg-ink text-paper'
           }`}
         >
           <span className="py-2">
-            {toast.kind === 'error' && <span className="mr-2 underline">{t('common.error')}</span>}
+            {toast.kind === 'error' && <span className="me-2 underline">{t('common.error')}</span>}
             {toast.message}
           </span>
           {toast.undo && (

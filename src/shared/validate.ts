@@ -6,7 +6,9 @@ import {
   SETTING_VALUES,
   type BackupData,
   type CalendarEvent,
+  type CheckinStatus,
   type EditScope,
+  type EventCheckin,
   type EventCreate,
   type EventUpdate,
   type FocusMode,
@@ -18,6 +20,7 @@ import {
   type Settings,
   type SubscriptionCreate,
   type Task,
+  type TaskCompletion,
   type TaskCreate,
   type TaskUpdate
 } from './types'
@@ -304,6 +307,35 @@ export function sinceIso(v: unknown): string {
   return isoTimestamp(v, 'since')
 }
 
+/* ---------- Progress ---------- */
+
+export function checkinStatus(v: unknown): CheckinStatus | null {
+  if (v === null || v === 'done' || v === 'missed') return v
+  fail('status must be "done", "missed" or null')
+}
+
+export function eventCheckin(v: unknown): EventCheckin {
+  const o = obj(v, 'checkin')
+  const status = checkinStatus(o.status)
+  if (status === null) fail('checkin status is missing')
+  return {
+    event_id: o.event_id === null || o.event_id === undefined ? null : id(o.event_id),
+    date: date(o.date, 'date'),
+    title: title(o.title, 'title', true),
+    status,
+    updated_at: isoTimestamp(o.updated_at, 'updated_at')
+  }
+}
+
+export function taskCompletion(v: unknown): TaskCompletion {
+  const o = obj(v, 'task completion')
+  return {
+    task_id: o.task_id === null || o.task_id === undefined ? null : id(o.task_id),
+    title: title(o.title, 'title', true),
+    done_at: isoTimestamp(o.done_at, 'done_at')
+  }
+}
+
 export function array<T>(v: unknown, item: (x: unknown) => T, what: string, max = 100_000): T[] {
   if (!Array.isArray(v)) fail(`${what} must be an array`)
   if (v.length > max) fail(`${what} is too large`)
@@ -315,16 +347,23 @@ export function array<T>(v: unknown, item: (x: unknown) => T, what: string, max 
 export function backup(v: unknown): BackupData {
   const o = obj(v, 'backup')
   if (o.app !== 'paperboard') fail('This file is not a Paperboard backup')
-  if (o.version !== 1 && o.version !== 2 && o.version !== 3) fail('Unsupported backup version')
+  if (o.version !== 1 && o.version !== 2 && o.version !== 3 && o.version !== 4) fail('Unsupported backup version')
+  const tasks = array(o.tasks, task, 'tasks')
   return {
     app: 'paperboard',
-    version: 3,
+    version: 4,
     exported_at: typeof o.exported_at === 'string' ? o.exported_at : new Date().toISOString(),
-    tasks: array(o.tasks, task, 'tasks'),
+    tasks,
     events: array(o.events, event, 'events'),
     notes: array(o.notes, note, 'notes'),
     focus_sessions: array(o.focus_sessions ?? [], focusSession, 'focus_sessions'),
     settings: settingsPatch(o.settings ?? {}) as Settings,
-    subscriptions: array(o.subscriptions ?? [], subscriptionCreate, 'subscriptions', 100)
+    subscriptions: array(o.subscriptions ?? [], subscriptionCreate, 'subscriptions', 100),
+    // Before version 4 there was no history: every task that is done counts as done when last changed.
+    task_completions:
+      o.task_completions === undefined
+        ? tasks.filter((t) => t.done).map((t) => ({ task_id: t.id, title: t.title, done_at: t.updated_at }))
+        : array(o.task_completions, taskCompletion, 'task_completions'),
+    event_checkins: array(o.event_checkins ?? [], eventCheckin, 'event_checkins')
   }
 }

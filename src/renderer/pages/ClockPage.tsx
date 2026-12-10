@@ -129,7 +129,7 @@ function TodayPanel({ today }: { today: string }): React.JSX.Element {
 function QuoteBlock({ today }: { today: string }): React.JSX.Element {
   const q = quoteOfTheDay(new Date(`${today}T12:00:00`))
   return (
-    <figure className="border-l-4 border-ink pl-4">
+    <figure className="border-s-4 border-ink ps-4">
       <blockquote className="text-lg italic leading-snug">“{q.text}”</blockquote>
       <figcaption className="mt-2 font-sans text-sm text-gray-3">— {q.author}</figcaption>
     </figure>
@@ -140,7 +140,7 @@ export function ClockPage(): React.JSX.Element {
   const today = useToday()
   return (
     <div className="mx-auto grid max-w-6xl grid-cols-[minmax(320px,1fr)_minmax(340px,1fr)] gap-12 px-10 py-8">
-      <div className="flex items-start justify-center border-r-2 border-gray-1 pr-12">
+      <div className="flex items-start justify-center border-e-2 border-gray-1 pe-12">
         <ClockHero />
       </div>
       <div className="flex flex-col gap-8">

@@ -36,7 +36,7 @@ export function Segmented<T extends string | number | boolean>({
           type="button"
           aria-pressed={o.value === value}
           onClick={() => onChange(o.value)}
-          className={`btn ${size === 'sm' ? 'btn-sm' : ''} ${fill ? 'flex-1' : ''} ${i > 0 ? '-ml-[2px]' : ''}`}
+          className={`btn ${size === 'sm' ? 'btn-sm' : ''} ${fill ? 'flex-1' : ''} ${i > 0 ? '-ms-[2px]' : ''}`}
         >
           {o.label}
         </button>

@@ -242,7 +242,7 @@ function CustomRepeatDialog({
                     aria-pressed={on}
                     aria-label={fmt.weekdayName(d, 'long')}
                     title={fmt.weekdayName(d, 'long')}
-                    className={`btn btn-sm flex-1 px-0 ${idx > 0 ? '-ml-[2px]' : ''}`}
+                    className={`btn btn-sm flex-1 px-0 ${idx > 0 ? '-ms-[2px]' : ''}`}
                     onClick={() => {
                       const next = on ? c.days.filter((x) => x !== d) : [...c.days, d]
                       if (next.length) update({ days: next })

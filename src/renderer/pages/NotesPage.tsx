@@ -159,7 +159,7 @@ export function NotesPage(): React.JSX.Element {
                     type="button"
                     aria-pressed={active}
                     onClick={() => setSelectedId(n.id)}
-                    className={`block w-full cursor-pointer border-b-2 border-gray-1 px-3 py-2.5 text-left ${
+                    className={`block w-full cursor-pointer border-b-2 border-gray-1 px-3 py-2.5 text-start ${
                       active ? 'bg-ink text-paper' : 'hover:bg-gray-1'
                     }`}
                   >

@@ -51,7 +51,7 @@ export function Modal({
         onClose()
       }}
     >
-      <header className="flex items-center justify-between border-b-2 border-ink pb-2 pl-5 pr-2 pt-2">
+      <header className="flex items-center justify-between border-b-2 border-ink pb-2 ps-5 pe-2 pt-2">
         <h2 id={titleId} className="text-xl font-semibold">
           {title}
         </h2>
@@ -62,7 +62,7 @@ export function Modal({
       <div className="max-h-[calc(100vh-12rem)] overflow-y-auto px-5 py-4">{children}</div>
       {(footer || footerStart) && (
         <footer className="flex items-center gap-2 border-t-2 border-ink px-5 py-3">
-          <div className="mr-auto flex gap-2">{footerStart}</div>
+          <div className="me-auto flex gap-2">{footerStart}</div>
           {footer}
         </footer>
       )}

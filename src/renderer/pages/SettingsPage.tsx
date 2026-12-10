@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { LANGUAGE_NAMES, LOCALE_CODES } from '@shared/i18n'
-import type { AppInfo, Settings, Subscription, UpdateStatus } from '@shared/types'
+import { htmlLang, LANGUAGE_NAMES, LOCALE_CODES } from '@shared/i18n'
+import { ALL_DAY_ASK, ALL_DAY_REMIND } from '@shared/progress'
+import type { AppInfo, LanguageSetting, Settings, Subscription, UpdateStatus } from '@shared/types'
 import { Segmented, type SegmentOption } from '../components/Controls'
 import { useNow } from '../hooks/useNow'
 import { useI18n, type I18n } from '../i18n'
@@ -55,6 +56,27 @@ function SettingControl<K extends keyof Settings>({
       size="sm"
       onChange={(v) => void updateSettings({ [name]: v } as Partial<Settings>)}
     />
+  )
+}
+
+/** Fourteen languages do not fit a segmented control: a list, each name in its own script. */
+function LanguageSelect(): React.JSX.Element {
+  const { t } = useI18n()
+  const value = useData((s) => s.settings.language)
+  return (
+    <select
+      className="field w-48 font-sans text-sm"
+      aria-label={t('set.language')}
+      value={value}
+      onChange={(e) => void updateSettings({ language: e.target.value as LanguageSetting })}
+    >
+      <option value="system">{t('lang.system')}</option>
+      {LOCALE_CODES.map((code) => (
+        <option key={code} value={code} lang={htmlLang(code)}>
+          {LANGUAGE_NAMES[code]}
+        </option>
+      ))}
+    </select>
   )
 }
 
@@ -319,6 +341,7 @@ function UpdatesGroup(): React.JSX.Element {
 export function SettingsPage(): React.JSX.Element {
   const fullscreen = useData((s) => s.fullscreen)
   const miniOpen = useData((s) => s.miniOpen)
+  const hour12 = useData((s) => s.settings.hour12)
   const [info, setInfo] = useState<AppInfo | null>(null)
   const i = useI18n()
   const { t, fmt } = i
@@ -346,7 +369,7 @@ export function SettingsPage(): React.JSX.Element {
   ] as const
 
   const shortcuts: [string, string][] = [
-    ['1 – 5', t('shortcut.pages')],
+    ['1 – 6', t('shortcut.pages')],
     [',', t('shortcut.settings')],
     ['Esc', t('shortcut.closeSettings')],
     ['N', t('shortcut.newTask')],
@@ -371,14 +394,7 @@ export function SettingsPage(): React.JSX.Element {
           />
         </Row>
         <Row label={t('set.language')} description={t('set.languageDesc')}>
-          <SettingControl
-            name="language"
-            label={t('set.language')}
-            options={[
-              { value: 'system', label: t('lang.system') },
-              ...LOCALE_CODES.map((code) => ({ value: code, label: LANGUAGE_NAMES[code] }))
-            ]}
-          />
+          <LanguageSelect />
         </Row>
         <Row label={t('set.typeface')} description={t('set.typefaceDesc')}>
           <SettingControl
@@ -490,6 +506,30 @@ export function SettingsPage(): React.JSX.Element {
             name="shortBreakMinutes"
             label={t('set.shortBreak')}
             options={([5, 10] as const).map((m) => ({ value: m, label: t('set.minutes', { count: m }) }))}
+          />
+        </Row>
+      </Group>
+
+      <Group title={t('settings.notifications')}>
+        <Row label={t('set.reminder')} description={t('set.reminderDesc', { time: fmt.time(ALL_DAY_REMIND, hour12) })}>
+          <SettingControl
+            name="eventReminder"
+            label={t('set.reminder')}
+            options={[
+              { value: 'off', label: t('common.off') },
+              { value: 0, label: t('reminder.atStart') },
+              ...([5, 10, 15, 30] as const).map((m) => ({ value: m, label: t('set.minutes', { count: m }) }))
+            ]}
+          />
+        </Row>
+        <Row label={t('set.askDone')} description={t('set.askDoneDesc', { time: fmt.time(ALL_DAY_ASK, hour12) })}>
+          <SettingControl
+            name="eventCheckin"
+            label={t('set.askDone')}
+            options={[
+              { value: true, label: t('common.on') },
+              { value: false, label: t('common.off') }
+            ]}
           />
         </Row>
       </Group>

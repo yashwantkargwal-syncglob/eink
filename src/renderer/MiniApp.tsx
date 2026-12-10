@@ -53,7 +53,7 @@ export function MiniApp(): React.JSX.Element | null {
 
   return (
     <div
-      className="relative flex h-full select-none items-center gap-3 border-2 border-ink bg-paper pl-3 pr-9 text-ink"
+      className="relative flex h-full select-none items-center gap-3 border-2 border-ink bg-paper ps-3 pe-9 text-ink"
       aria-label={t('mini.label')}
     >
       <AnalogClock
@@ -85,7 +85,7 @@ export function MiniApp(): React.JSX.Element | null {
       </div>
       <button
         type="button"
-        className="no-drag icon-btn absolute right-0 top-0"
+        className="no-drag icon-btn absolute end-0 top-0"
         aria-label={t('mini.close')}
         title={t('mini.close')}
         onClick={() => void api.mini.close()}

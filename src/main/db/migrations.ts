@@ -90,6 +90,42 @@ export const migrations: Migration[] = [
         CREATE UNIQUE INDEX idx_events_uid ON events(IFNULL(subscription_id, 0), uid) WHERE uid IS NOT NULL;
       `)
     }
+  },
+  {
+    version: 4,
+    name: 'progress: task completion log and event check-ins',
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE task_completions (
+          id INTEGER PRIMARY KEY,
+          task_id INTEGER NULL,
+          title TEXT NOT NULL,
+          done_at TEXT NOT NULL
+        );
+        CREATE INDEX idx_completions_task ON task_completions(task_id);
+        CREATE INDEX idx_completions_done ON task_completions(done_at);
+        -- Tasks that are already done count as done when they were last changed.
+        INSERT INTO task_completions (task_id, title, done_at) SELECT id, title, updated_at FROM tasks WHERE done = 1;
+        -- Deleting a task keeps its history. (INSERT OR REPLACE does not fire this: recursive_triggers is off.)
+        CREATE TRIGGER trg_tasks_keep_history AFTER DELETE ON tasks BEGIN
+          UPDATE task_completions SET task_id = NULL WHERE task_id = OLD.id;
+        END;
+
+        CREATE TABLE event_checkins (
+          id INTEGER PRIMARY KEY,
+          event_id INTEGER NULL,
+          date TEXT NOT NULL,
+          title TEXT NOT NULL,
+          status TEXT NOT NULL CHECK (status IN ('done', 'missed')),
+          updated_at TEXT NOT NULL
+        );
+        CREATE UNIQUE INDEX idx_checkins_occurrence ON event_checkins(event_id, date) WHERE event_id IS NOT NULL;
+        CREATE INDEX idx_checkins_date ON event_checkins(date);
+        CREATE TRIGGER trg_events_keep_checkins AFTER DELETE ON events BEGIN
+          UPDATE event_checkins SET event_id = NULL WHERE event_id = OLD.id;
+        END;
+      `)
+    }
   }
 ]
 

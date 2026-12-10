@@ -1,5 +1,6 @@
 import { Menu, nativeImage, Tray } from 'electron'
 import { formatCountdown } from '@shared/date'
+import { createFormatter } from '@shared/i18n'
 import type { TimerState } from '@shared/types'
 import { mainTranslator, mt } from './i18n'
 
@@ -9,6 +10,8 @@ export interface TrayDeps {
   toggleTimer: () => void
   toggleMini: () => void
   isMiniOpen: () => boolean
+  /** The 12/24-hour clock setting. */
+  hour12: () => boolean
   quit: () => void
 }
 
@@ -61,10 +64,7 @@ export class AppTray {
             running && state.endsAt
               ? mt('tray.tipRunning', {
                   mode,
-                  time: new Date(state.endsAt).toLocaleTimeString(mainTranslator().tag, {
-                    hour: '2-digit',
-                    minute: '2-digit'
-                  })
+                  time: createFormatter(mainTranslator()).time(new Date(state.endsAt), this.deps.hour12())
                 })
               : mt('tray.tipPaused', { mode, time: formatCountdown(state.remainingMs) })
           }`

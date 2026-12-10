@@ -122,6 +122,35 @@ export interface FocusSession {
 
 export type FocusSessionCreate = Omit<FocusSession, 'id'>
 
+/* ---------- Progress ---------- */
+
+/** Whether one occurrence of an event happened, answered from a notification or the app. */
+export type CheckinStatus = 'done' | 'missed'
+
+export interface EventCheckin {
+  /** Null once the event itself was deleted: the answer still counts in Progress. */
+  event_id: number | null
+  /** The occurrence date, YYYY-MM-DD. */
+  date: string
+  /** The event title when the answer was given. */
+  title: string
+  status: CheckinStatus
+  updated_at: string
+}
+
+/** One task being ticked off. Kept when the task is deleted or cleared, so Progress stays right. */
+export interface TaskCompletion {
+  task_id: number | null
+  title: string
+  done_at: string
+}
+
+export interface ProgressData {
+  completions: TaskCompletion[]
+  checkins: EventCheckin[]
+  focus: FocusSession[]
+}
+
 /* ---------- Settings ---------- */
 
 export type ThemeSetting = 'system' | 'paper' | 'night'
@@ -133,8 +162,11 @@ export type ClockFace = 'classic' | 'roman' | 'minimal'
 export type WeekStart = 'mon' | 'sun'
 export type FocusMinutes = 15 | 25 | 50
 export type ShortBreakMinutes = 5 | 10
-export type Locale = 'en' | 'hi' | 'ta'
+export type Locale =
+  'en' | 'hi' | 'hinglish' | 'bn' | 'mr' | 'te' | 'ta' | 'gu' | 'ur' | 'kn' | 'or' | 'ml' | 'pa' | 'as'
 export type LanguageSetting = 'system' | Locale
+/** Minutes before an event starts; 'off' = no reminder. */
+export type EventReminder = 'off' | 0 | 5 | 10 | 15 | 30
 
 export interface Settings {
   theme: ThemeSetting
@@ -150,6 +182,9 @@ export interface Settings {
   focusMinutes: FocusMinutes
   shortBreakMinutes: ShortBreakMinutes
   autoUpdate: boolean
+  eventReminder: EventReminder
+  /** Ask "Was it completed?" when an event ends. */
+  eventCheckin: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -165,13 +200,15 @@ export const DEFAULT_SETTINGS: Settings = {
   weekStart: 'mon',
   focusMinutes: 25,
   shortBreakMinutes: 5,
-  autoUpdate: true
+  autoUpdate: true,
+  eventReminder: 10,
+  eventCheckin: true
 }
 
 /** Every allowed value of every setting. Used for IPC validation in main and by the settings UI. */
 export const SETTING_VALUES: { [K in keyof Settings]: readonly Settings[K][] } = {
   theme: ['system', 'paper', 'night'],
-  language: ['system', 'en', 'hi', 'ta'],
+  language: ['system', 'en', 'hi', 'hinglish', 'bn', 'mr', 'te', 'ta', 'gu', 'ur', 'kn', 'or', 'ml', 'pa', 'as'],
   typeface: ['serif', 'sans', 'mono'],
   textSize: ['s', 'm', 'l'],
   grain: [true, false],
@@ -182,7 +219,9 @@ export const SETTING_VALUES: { [K in keyof Settings]: readonly Settings[K][] } =
   weekStart: ['mon', 'sun'],
   focusMinutes: [15, 25, 50],
   shortBreakMinutes: [5, 10],
-  autoUpdate: [true, false]
+  autoUpdate: [true, false],
+  eventReminder: ['off', 0, 5, 10, 15, 30],
+  eventCheckin: [true, false]
 }
 
 /* ---------- Focus timer ---------- */
@@ -225,7 +264,7 @@ export interface UpdateStatus {
 
 export interface BackupData {
   app: 'paperboard'
-  version: 1 | 2 | 3
+  version: 1 | 2 | 3 | 4
   exported_at: string
   tasks: Task[]
   events: CalendarEvent[]
@@ -234,6 +273,9 @@ export interface BackupData {
   settings: Settings
   /** Linked calendars (their events are downloaded again after an import). */
   subscriptions: SubscriptionCreate[]
+  /** Progress history (version 4+). Older backups rebuild it from the tasks that are done. */
+  task_completions: TaskCompletion[]
+  event_checkins: EventCheckin[]
 }
 
 export interface BackupCounts {
@@ -272,7 +314,7 @@ export interface AppInfo {
   platform: string
 }
 
-export type Page = 'clock' | 'tasks' | 'calendar' | 'notes' | 'focus' | 'settings'
+export type Page = 'clock' | 'tasks' | 'calendar' | 'notes' | 'focus' | 'progress' | 'settings'
 
 /* ---------- IPC contract ---------- */
 
@@ -307,6 +349,10 @@ export interface IpcContract {
   'notes:restore': { args: [Note[]]; result: Note[] }
 
   'focus:list': { args: [string]; result: FocusSession[] }
+
+  'checkins:list': { args: [string]; result: EventCheckin[] }
+  'checkins:set': { args: [number, string, CheckinStatus | null]; result: EventCheckin | null }
+  'progress:get': { args: [string, string]; result: ProgressData }
 
   'settings:get': { args: []; result: Settings }
   'settings:set': { args: [Partial<Settings>]; result: Settings }
@@ -393,6 +439,16 @@ export interface PaperboardApi {
   }
   focus: {
     list(sinceIso: string): Promise<FocusSession[]>
+  }
+  checkins: {
+    /** Answers for occurrences on or after `sinceDate` (YYYY-MM-DD). */
+    list(sinceDate: string): Promise<EventCheckin[]>
+    /** Marks one occurrence done or not done; null clears the answer. */
+    set(eventId: number, date: string, status: CheckinStatus | null): Promise<EventCheckin | null>
+  }
+  progress: {
+    /** Everything Progress needs for the dates from..to (YYYY-MM-DD, inclusive). */
+    get(from: string, to: string): Promise<ProgressData>
   }
   settings: {
     get(): Promise<Settings>

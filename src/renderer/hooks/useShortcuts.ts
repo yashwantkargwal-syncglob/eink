@@ -9,7 +9,8 @@ export const PAGE_KEYS: Record<string, Page> = {
   '2': 'tasks',
   '3': 'calendar',
   '4': 'notes',
-  '5': 'focus'
+  '5': 'focus',
+  '6': 'progress'
 }
 
 function isTyping(target: EventTarget | null): boolean {

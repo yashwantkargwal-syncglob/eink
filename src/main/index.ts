@@ -4,10 +4,11 @@ import appIcon from '../../resources/icon.png?asset'
 import trayIcon from '../../resources/tray.png?asset'
 import type { Page } from '@shared/types'
 import { openDatabase, type OpenedDb } from './db'
-import { mt, setMainLanguage } from './i18n'
+import { mainTranslator, mt, setMainLanguage } from './i18n'
 import { broadcast, importIcsFile, registerIpc, send } from './ipc'
 import { buildAppMenu } from './menu'
 import { MiniWindow } from './mini'
+import { EventReminders, type ReminderNote } from './reminders'
 import { CalendarSync, fetchCalendar } from './subscriptions'
 import { applyThemeSource } from './theme'
 import { FocusTimer } from './timer'
@@ -34,6 +35,9 @@ let tray: AppTray | null = null
 let mini: MiniWindow | null = null
 let updater: Updater | null = null
 let calendarSync: CalendarSync | null = null
+let reminders: EventReminders | null = null
+/** Notifications with buttons must stay referenced, or their events are lost to garbage collection. */
+const liveNotifications = new Set<Notification>()
 let quitting = false
 let trayHintShown = false
 
@@ -59,6 +63,52 @@ function notify(title: string, body: string, onClick?: () => void): void {
   n.show()
 }
 
+/** An event reminder, or a "Was it completed?" question with Done / Not done buttons. */
+function showReminder(note: ReminderNote): void {
+  if (!Notification.isSupported() || !opened) return
+  const { repos } = opened
+  const ask = note.kind === 'checkin'
+  const n = new Notification({
+    title: note.title,
+    body: note.body,
+    icon: appIcon,
+    // Linux shows no buttons; the question is also listed on the Progress page.
+    actions: ask
+      ? [
+          { type: 'button', text: mt('notify.done') },
+          { type: 'button', text: mt('notify.notDone') }
+        ]
+      : [],
+    timeoutType: ask ? 'never' : 'default'
+  })
+  const forget = (): void => {
+    liveNotifications.delete(n)
+  }
+  n.on('action', (details) => {
+    forget()
+    try {
+      repos.checkins.set(note.eventId, note.date, details.actionIndex === 0 ? 'done' : 'missed')
+      broadcast('data:changed', null)
+    } catch {
+      /* the event was deleted meanwhile */
+    }
+  })
+  n.on('click', () => {
+    forget()
+    navigate(ask ? 'progress' : 'calendar')
+  })
+  n.on('close', forget)
+  liveNotifications.add(n)
+  n.show()
+}
+
+/** Event reminders or "Was it completed?" questions are switched on. */
+function notificationsOn(): boolean {
+  if (!opened) return false
+  const s = opened.repos.settings.getAll()
+  return s.eventReminder !== 'off' || s.eventCheckin
+}
+
 function createWindow(db: OpenedDb): BrowserWindow {
   const w = createMainWindow(db.repos, appIcon)
 
@@ -68,20 +118,22 @@ function createWindow(db: OpenedDb): BrowserWindow {
   w.on('close', (e) => {
     if (quitting) return
     const running = timer?.get().status === 'running'
-    // macOS convention: closing hides. Elsewhere, keep running in the tray only while the timer runs.
-    if (isMac || running) {
+    const reminding = notificationsOn()
+    // macOS convention: closing hides. Elsewhere, keep running in the tray only while something needs
+    // the app: a running focus timer, or event notifications (they can only come from a running app).
+    if (isMac || running || reminding) {
       e.preventDefault()
       w.hide()
       if (!isMac && !trayHintShown) {
         trayHintShown = true
-        notify(mt('notify.stillRunning'), mt('notify.stillRunningBody'))
+        notify(mt('notify.stillRunning'), mt(running ? 'notify.stillRunningBody' : 'notify.stillRunningReminders'))
       }
     }
   })
   w.on('closed', () => {
     if (win === w) win = null
     // The mini clock belongs to the main window; it closes with it unless the app keeps running.
-    if (!quitting && !isMac && timer?.get().status !== 'running') mini?.close()
+    if (!quitting && !isMac && timer?.get().status !== 'running' && !notificationsOn()) mini?.close()
   })
   return w
 }
@@ -177,6 +229,7 @@ function start(): void {
     toggleTimer: () => t.toggle(),
     toggleMini: () => m.toggle(),
     isMiniOpen: () => m.isOpen(),
+    hour12: () => repos.settings.getAll().hour12,
     quit: () => {
       quitting = true
       app.quit()
@@ -200,9 +253,13 @@ function start(): void {
     for (const w of [win, m.window()]) if (w) syncTitleBarOverlay(w)
   })
   cs.start()
+  const r = new EventReminders(repos, mainTranslator, showReminder)
+  reminders = r
+  r.start()
   powerMonitor.on('resume', () => {
     t.resync()
     void cs.syncAll()
+    r.tick()
   })
 }
 
@@ -226,6 +283,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('will-quit', () => {
     updater?.dispose()
     calendarSync?.dispose()
+    reminders?.dispose()
     timer?.dispose()
     tray?.destroy()
     try {

@@ -1,9 +1,11 @@
 import { create } from 'zustand'
-import { startOfDayIso } from '@shared/date'
+import { addDays, startOfDayIso, toISODate } from '@shared/date'
 import {
   DEFAULT_SETTINGS,
   type CalendarEvent,
+  type CheckinStatus,
   type EditScope,
+  type EventCheckin,
   type EventCreate,
   type EventUpdate,
   type FocusMode,
@@ -25,6 +27,8 @@ interface DataState {
   settings: Settings
   tasks: Task[]
   events: CalendarEvent[]
+  /** "Was it completed?" answers of roughly the last year. */
+  checkins: EventCheckin[]
   subscriptions: Subscription[]
   notes: Note[]
   focusToday: number
@@ -48,6 +52,7 @@ export const useData = create<DataState>(() => ({
   settings: DEFAULT_SETTINGS,
   tasks: [],
   events: [],
+  checkins: [],
   subscriptions: [],
   notes: [],
   focusToday: 0,
@@ -71,15 +76,16 @@ export async function loadAll(): Promise<void> {
       api.timer.get(),
       api.window.isFullScreen(),
       api.mini.isOpen(),
-      api.subscriptions.list()
+      api.subscriptions.list(),
+      api.checkins.list(addDays(toISODate(new Date()), -CHECKIN_DAYS))
     ])
   )
   if (!res) {
     set({ ready: true })
     return
   }
-  const [settings, tasks, events, notes, timer, fullscreen, miniOpen, subscriptions] = res
-  set({ settings, tasks, events, notes, timer, fullscreen, miniOpen, subscriptions, ready: true })
+  const [settings, tasks, events, notes, timer, fullscreen, miniOpen, subscriptions, checkins] = res
+  set({ settings, tasks, events, notes, timer, fullscreen, miniOpen, subscriptions, checkins, ready: true })
   await refreshFocusToday()
 }
 
@@ -184,6 +190,32 @@ export const events = {
     const res = await call(() => api.events.exportIcs())
     if (res && !res.canceled && res.path) showToast(getI18n().t('toast.icsExported', { path: res.path }))
   }
+}
+
+/* ---------------- check-ins ---------------- */
+
+const CHECKIN_DAYS = 400
+const sameOccurrence = (c: EventCheckin, eventId: number, date: string): boolean =>
+  c.event_id === eventId && c.date === date
+
+export const checkins = {
+  /** Answers "was it completed?" for one occurrence (null clears the answer). Applied instantly. */
+  async set(ev: CalendarEvent, date: string, status: CheckinStatus | null): Promise<void> {
+    const prev = get().checkins
+    const others = prev.filter((c) => !sameOccurrence(c, ev.id, date))
+    const optimistic: EventCheckin[] = status
+      ? [...others, { event_id: ev.id, date, title: ev.title, status, updated_at: new Date().toISOString() }]
+      : others
+    set({ checkins: optimistic })
+    const res = await call(() => api.checkins.set(ev.id, date, status), { save: true })
+    if (res === undefined) set({ checkins: prev })
+    else
+      set((s) => ({ checkins: [...s.checkins.filter((c) => !sameOccurrence(c, ev.id, date)), ...(res ? [res] : [])] }))
+  }
+}
+
+export function checkinOf(list: readonly EventCheckin[], eventId: number, date: string): EventCheckin | undefined {
+  return list.find((c) => sameOccurrence(c, eventId, date))
 }
 
 /* ---------------- linked calendars ---------------- */

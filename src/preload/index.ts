@@ -53,6 +53,13 @@ const api: PaperboardApi = {
   focus: {
     list: (sinceIso) => invoke('focus:list', sinceIso)
   },
+  checkins: {
+    list: (sinceDate) => invoke('checkins:list', sinceDate),
+    set: (eventId, date, status) => invoke('checkins:set', eventId, date, status)
+  },
+  progress: {
+    get: (from, to) => invoke('progress:get', from, to)
+  },
   settings: {
     get: () => invoke('settings:get'),
     set: (patch) => invoke('settings:set', patch)

@@ -22,10 +22,20 @@
   --color-gray-2: var(--pb-gray-2);
   --color-gray-3: var(--pb-gray-3);
 
-  /* Latin fonts first; Devanagari (Hindi) and Tamil text falls through to the bundled Noto fonts. */
-  --font-serif: 'Literata', 'Noto Serif Devanagari', 'Noto Serif Tamil', Georgia, 'Times New Roman', serif;
-  --font-sans: 'Inter', 'Noto Sans Devanagari', 'Noto Sans Tamil', 'Segoe UI', system-ui, sans-serif;
-  --font-mono: 'IBM Plex Mono', 'Noto Sans Devanagari', 'Noto Sans Tamil', Consolas, 'Courier New', monospace;
+  /* Latin fonts first; text in Indian scripts and Urdu falls through to the bundled Noto fonts
+     (each covers only its own script, so the order among them does not matter). */
+  --font-serif:
+    'Literata', 'Noto Serif Devanagari', 'Noto Serif Tamil', 'Noto Sans Bengali', 'Noto Sans Telugu',
+    'Noto Sans Gujarati', 'Noto Sans Kannada', 'Noto Sans Oriya', 'Noto Sans Malayalam', 'Noto Sans Gurmukhi',
+    'Noto Naskh Arabic', Georgia, 'Times New Roman', serif;
+  --font-sans:
+    'Inter', 'Noto Sans Devanagari', 'Noto Sans Tamil', 'Noto Sans Bengali', 'Noto Sans Telugu', 'Noto Sans Gujarati',
+    'Noto Sans Kannada', 'Noto Sans Oriya', 'Noto Sans Malayalam', 'Noto Sans Gurmukhi', 'Noto Naskh Arabic',
+    'Segoe UI', system-ui, sans-serif;
+  --font-mono:
+    'IBM Plex Mono', 'Noto Sans Devanagari', 'Noto Sans Tamil', 'Noto Sans Bengali', 'Noto Sans Telugu',
+    'Noto Sans Gujarati', 'Noto Sans Kannada', 'Noto Sans Oriya', 'Noto Sans Malayalam', 'Noto Sans Gurmukhi',
+    'Noto Naskh Arabic', Consolas, 'Courier New', monospace;
   --font-body: var(--pb-font);
 }
 
@@ -306,13 +316,17 @@ input[type='radio'].box:checked {
   user-select: none;
 }
 
-/* Indic scripts have no capitals, and letter-spacing breaks their conjuncts. */
-:root:is([lang='hi'], [lang='ta']) .label-caps {
+/* Indian scripts and Urdu have no capitals, and letter-spacing breaks their conjuncts and joins. */
+:root:not([lang='en'], [lang='hi-Latn']) .label-caps {
   letter-spacing: 0;
   font-size: 0.75rem;
 }
-:root:is([lang='hi'], [lang='ta']) .tracking-wide {
+:root:not([lang='en'], [lang='hi-Latn']) .tracking-wide {
   letter-spacing: 0;
+}
+/* Urdu needs a little more line height for its marks above and below. */
+:root[lang='ur'] body {
+  line-height: 1.7;
 }
 
 /* Paper grain: fractal noise, desaturated, ~7% opacity. Purely decorative. */

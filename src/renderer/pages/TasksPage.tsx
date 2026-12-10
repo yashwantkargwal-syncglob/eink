@@ -76,7 +76,7 @@ function TaskRow({ task, today }: { task: Task; today: string }): React.JSX.Elem
   }
 
   return (
-    <li className="flex min-h-14 items-center gap-2 border-b-2 border-gray-1 pr-1" data-testid="task-row">
+    <li className="flex min-h-14 items-center gap-2 border-b-2 border-gray-1 pe-1" data-testid="task-row">
       <Checkbox
         checked={task.done}
         onChange={() => void actions.toggle(task)}
@@ -107,7 +107,7 @@ function TaskRow({ task, today }: { task: Task; today: string }): React.JSX.Elem
         ) : (
           <button
             type="button"
-            className={`block min-h-11 w-full cursor-text truncate px-1 text-left text-[1.0625rem] hover:bg-gray-1 ${
+            className={`block min-h-11 w-full cursor-text truncate px-1 text-start text-[1.0625rem] hover:bg-gray-1 ${
               task.done ? 'text-gray-2 line-through' : ''
             }`}
             title={t('tasks.clickToEdit')}
@@ -180,11 +180,11 @@ export function TasksPage(): React.JSX.Element {
         <Segmented label={t('tasks.filterLabel')} value={filter} options={filters} onChange={setFilter} size="sm" />
         <label className="relative flex w-72 items-center">
           <span className="sr-only">{t('tasks.searchLabel')}</span>
-          <SearchIcon size={18} className="pointer-events-none absolute left-3 text-gray-2" />
+          <SearchIcon size={18} className="pointer-events-none absolute start-3 text-gray-2" />
           <input
             ref={searchRef}
             type="search"
-            className="field h-9 min-h-9 w-full pl-9 font-sans text-sm"
+            className="field h-9 min-h-9 w-full ps-9 font-sans text-sm"
             placeholder={t('tasks.searchPlaceholder')}
             value={query}
             onChange={(e) => setQuery(e.target.value)}

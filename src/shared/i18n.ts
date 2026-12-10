@@ -2,13 +2,26 @@
  * A small, dependency-free i18n layer.
  * Messages live in ./locales/<code>.json as flat "dotted.keys". Placeholders look like {name}.
  * Plurals use "<key>.one" / "<key>.other" and Intl.PluralRules. Dates and times use Intl,
- * so month and weekday names come from the runtime's ICU data in every language.
+ * so month and weekday names come from the runtime's ICU data, except for languages whose data is
+ * missing in Chromium (Odia, Assamese, Punjabi): those use the names in ./locale-dates.
  */
 
+import as from './locales/as.json'
+import bn from './locales/bn.json'
 import en from './locales/en.json'
+import gu from './locales/gu.json'
 import hi from './locales/hi.json'
+import hinglish from './locales/hinglish.json'
+import kn from './locales/kn.json'
+import ml from './locales/ml.json'
+import mr from './locales/mr.json'
+import or from './locales/or.json'
+import pa from './locales/pa.json'
 import ta from './locales/ta.json'
+import te from './locales/te.json'
+import ur from './locales/ur.json'
 import { diffDays, parseISODate, toISODate } from './date'
+import { DATE_NAMES, type DateNames } from './locale-dates'
 import { tryParseRRule, WEEKDAY_CODES, type Weekday } from './recurrence'
 import type { LanguageSetting, Locale } from './types'
 
@@ -17,19 +30,84 @@ type PluralOf<K> = K extends `${infer B}.other` ? B : never
 export type PluralKey = PluralOf<MessageKey>
 export type Params = Record<string, string | number>
 
-export const LOCALES: Record<Locale, Partial<Record<MessageKey, string>>> = { en, hi, ta }
-export const LOCALE_CODES: readonly Locale[] = ['en', 'hi', 'ta']
-/** BCP 47 tags for Intl; latin digits everywhere. */
-export const LOCALE_TAGS: Record<Locale, string> = { en: 'en-IN', hi: 'hi-IN-u-nu-latn', ta: 'ta-IN-u-nu-latn' }
+export const LOCALES: Record<Locale, Partial<Record<MessageKey, string>>> = {
+  en,
+  hi,
+  hinglish,
+  bn,
+  mr,
+  te,
+  ta,
+  gu,
+  ur,
+  kn,
+  or,
+  ml,
+  pa,
+  as
+}
+/** In the order shown in Settings. */
+export const LOCALE_CODES: readonly Locale[] = [
+  'en',
+  'hi',
+  'hinglish',
+  'bn',
+  'mr',
+  'te',
+  'ta',
+  'gu',
+  'ur',
+  'kn',
+  'or',
+  'ml',
+  'pa',
+  'as'
+]
+/** BCP 47 tags for Intl; latin digits everywhere. Hinglish formats dates like Indian English. */
+export const LOCALE_TAGS: Record<Locale, string> = {
+  en: 'en-IN',
+  hi: 'hi-IN-u-nu-latn',
+  hinglish: 'en-IN',
+  bn: 'bn-IN-u-nu-latn',
+  mr: 'mr-IN-u-nu-latn',
+  te: 'te-IN-u-nu-latn',
+  ta: 'ta-IN-u-nu-latn',
+  gu: 'gu-IN-u-nu-latn',
+  ur: 'ur-IN-u-nu-latn',
+  kn: 'kn-IN-u-nu-latn',
+  or: 'or-IN-u-nu-latn',
+  ml: 'ml-IN-u-nu-latn',
+  pa: 'pa-IN-u-nu-latn',
+  as: 'as-IN-u-nu-latn'
+}
+/** The value of <html lang>: Hinglish is Hindi written in Latin script. */
+export const htmlLang = (locale: Locale): string => (locale === 'hinglish' ? 'hi-Latn' : locale)
+/** Languages written right to left. */
+export const RTL_LOCALES: ReadonlySet<Locale> = new Set<Locale>(['ur'])
 /** Each language's name in its own script, shown the same in every UI language. */
-export const LANGUAGE_NAMES: Record<Locale, string> = { en: 'English', hi: 'हिन्दी', ta: 'தமிழ்' }
+export const LANGUAGE_NAMES: Record<Locale, string> = {
+  en: 'English',
+  hi: 'हिन्दी',
+  hinglish: 'Hinglish',
+  bn: 'বাংলা',
+  mr: 'मराठी',
+  te: 'తెలుగు',
+  ta: 'தமிழ்',
+  gu: 'ગુજરાતી',
+  ur: 'اردو',
+  kn: 'ಕನ್ನಡ',
+  or: 'ଓଡ଼ିଆ',
+  ml: 'മലയാളം',
+  pa: 'ਪੰਜਾਬੀ',
+  as: 'অসমীয়া'
+}
 
+/** Picks the UI language. "System" never picks Hinglish (no system reports it). */
 export function resolveLocale(setting: LanguageSetting, systemLanguage: string): Locale {
   if (setting !== 'system') return setting
-  const lang = systemLanguage.toLowerCase()
-  if (lang.startsWith('hi')) return 'hi'
-  if (lang.startsWith('ta')) return 'ta'
-  return 'en'
+  const lang = systemLanguage.toLowerCase().split(/[-_]/)[0] ?? ''
+  if (lang === 'pan') return 'pa'
+  return (LOCALE_CODES as readonly string[]).includes(lang) && lang !== 'hinglish' ? (lang as Locale) : 'en'
 }
 
 function interpolate(template: string, params?: Params): string {
@@ -104,7 +182,9 @@ export function createFormatter(tr: Translator): Formatter {
     }
     return f
   }
+  const names = DATE_NAMES[tr.locale]
   const weekdayName = (code: Weekday, width: 'long' | 'short'): string => {
+    if (names) return (width === 'long' ? names.weekdays : names.weekdaysShort)[WEEKDAY_CODES.indexOf(code)]!
     const d = new Date(SUNDAY)
     d.setDate(SUNDAY.getDate() + WEEKDAY_CODES.indexOf(code))
     return dtf({ weekday: width }).format(d)
@@ -191,7 +271,63 @@ export function createFormatter(tr: Translator): Formatter {
       return f.shortDate(toISODate(then), toISODate(now))
     }
   }
+  if (names) Object.assign(f, namedDateMethods(names))
   return f
+}
+
+/** Date and time formatting from a DateNames table, for languages Chromium's ICU lacks. */
+function namedDateMethods(
+  n: DateNames
+): Pick<Formatter, 'shortDate' | 'longDate' | 'dayMonth' | 'monthName' | 'weekdayLong' | 'time' | 'timeParts'> {
+  const fill = (pattern: string, d: Date): string =>
+    pattern.replace(/\{(wd|WD|mon|MON|d|y)\}/g, (_m, k: string) => {
+      switch (k) {
+        case 'wd':
+          return n.weekdaysShort[d.getDay()]!
+        case 'WD':
+          return n.weekdays[d.getDay()]!
+        case 'mon':
+          return n.monthsShort[d.getMonth()]!
+        case 'MON':
+          return n.months[d.getMonth()]!
+        case 'd':
+          return String(d.getDate())
+        default:
+          return String(d.getFullYear())
+      }
+    })
+  const toDate = (value: string | Date): Date => {
+    if (typeof value !== 'string') return value
+    const [h, m] = value.split(':').map(Number)
+    return new Date(2024, 0, 1, h, m)
+  }
+  const pad = (x: number): string => String(x).padStart(2, '0')
+  const parts = (d: Date, hour12: boolean): { main: string; period: string; periodFirst: boolean } => {
+    if (!hour12) return { main: `${pad(d.getHours())}:${pad(d.getMinutes())}`, period: '', periodFirst: false }
+    const h = d.getHours() % 12 || 12
+    const sep = n.time12.includes('{h}.{mm}') ? '.' : ':'
+    return {
+      main: `${h}${sep}${pad(d.getMinutes())}`,
+      period: d.getHours() < 12 ? n.am : n.pm,
+      periodFirst: n.time12.indexOf('{p}') < n.time12.indexOf('{h}')
+    }
+  }
+  return {
+    shortDate(iso, today) {
+      const withYear = today !== undefined && today.slice(0, 4) !== iso.slice(0, 4)
+      return fill(withYear ? n.shortYear : n.short, parseISODate(iso))
+    },
+    longDate: (iso) => fill(n.long, parseISODate(iso)),
+    dayMonth: (iso) => fill(n.dayMonth, parseISODate(iso)),
+    monthName: (month0) => n.months[month0]!,
+    weekdayLong: (iso) => n.weekdays[parseISODate(iso).getDay()]!,
+    time(value, hour12) {
+      const p = parts(toDate(value), hour12)
+      if (!p.period) return p.main
+      return p.periodFirst ? `${p.period} ${p.main}` : `${p.main} ${p.period}`
+    },
+    timeParts: (d, hour12) => parts(d, hour12)
+  }
 }
 
 /* ---------------- describing repeat rules ---------------- */
